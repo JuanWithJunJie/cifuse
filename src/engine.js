@@ -258,10 +258,10 @@ export function analyze(sources, {lang='en', baseline}={}) {
           }
         }
       }
+      let lint=readLint(line,i);
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      let lint=readLint(line,i);
       if(lint?.warning)continue;
       // A parsing error names no lint rule, so a more specific diagnosis wins.
       if(lint&&!lint.code&&rule&&rule.id!=='generic-error')lint=undefined;

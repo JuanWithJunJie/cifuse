@@ -125,3 +125,10 @@ test('the lint hint is available in Portuguese', () => {
   assert.equal(finding.title, 'Regra de lint violada');
   assert.match(finding.hint, /execute o linter localmente/);
 });
+
+test('a passing pytest observation ends the ESLint file block', () => {
+  const report = scan(['/work/shop/src/cart.js', row, 'tests/test_api.py::test_ok PASSED',
+    '12:30  error  Connection lost  retrying'].join('\n'));
+  assert.equal(report.summary.signals, 1);
+  assert.equal(report.testObservations.length, 1);
+});
