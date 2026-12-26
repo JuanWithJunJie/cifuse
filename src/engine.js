@@ -12,6 +12,31 @@ export function redact(value) {
     .replace(/(https?:\/\/)[^:\s/@]+:[^\s/@]+@/g, '$1[REDACTED]@')
     .replace(/([?&](?:token|key|secret|password)=)[^&\s]+/gi, '$1[REDACTED]');
 }
+// Accents, %40 in source links and text right behind the address (jane@example.com_ci.log) all count.
+const word=String.raw`\p{L}\p{N}\p{M}`, label=String.raw`(?:[${word}-]|%[89a-f][\da-f])+`;
+const mailbox=String.raw`(?<![${word}_.%+-]|[${word}]'(?=[${word}]))(?!git(?:@|%40))(?:[${word}_.%+-]|(?<=[${word}])'(?=[${word}]))+(?:@|%40)`;
+// git@host is a login, pkg@1.2.0-rc.next a version, icon@2x.png a file and getty@tty1.service a unit.
+const lookAlike=String.raw`(?!v?\d+\.\d|(?:\d+x|[${word}_-]+)\.(?:png|jpe?g|gif|svg|webp|service|socket|timer)(?!\.?[${word}-]))`;
+const address=new RegExp(String.raw`${mailbox}${lookAlike}(?:${label}\.)+(?:xn--[a-z\d-]+|[\p{L}\p{M}]{2,})`,'giu');
+// Excerpts stop after 1200 characters, which can cut an address in two.
+const cutAddress=new RegExp(String.raw`${mailbox}(?:[${word}.-]|%[89a-f][\da-f])*$`,'iu');
+const temporaryKey=/(?<![A-Za-z0-9])ASIA[A-Z0-9]{16}(?![A-Za-z0-9])/g;
+function redactPersonal(text) {
+  const whole=text.length===1200?text.replace(cutAddress,'[REDACTED]'):text;
+  return whole.replace(address,'[REDACTED]').replace(temporaryKey,'[REDACTED]');
+}
+// For --redact. Runs on a finished report and keeps signatures, so grouping and baselines do not change.
+export function redactReport(value) {
+  if (typeof value === 'string') return redactPersonal(value);
+  if (Array.isArray(value)) return value.map(redactReport);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (key === 'signature') return [key, item];
+    // A masked test name cannot be compared, and a baseline with one is refused.
+    if (key === 'testObservations') item = item.filter(({name}) => redactPersonal(name) === name);
+    return [key, redactReport(item)];
+  }));
+}
 // GitHub CLI logs prefix lines with job, step and a UTC timestamp. Keep the
 // original redacted signature available for comparing pre-normalization reports.
 const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z(?:\s|$))/;

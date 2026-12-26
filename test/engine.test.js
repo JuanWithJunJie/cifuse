@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {analyze,redact,markdown,MAX_BYTES,exportReport} from '../src/engine.js';
+import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport} from '../src/engine.js';
+import {enrich} from '../src/context.js';
 import {rules} from '../src/rules.js';
 const scan=(text,options)=>analyze([{name:'build.log',text}],options);
 test('deduplicates timestamps and preserves exact source lines',()=>{const r=scan('2026-01-01T10:00:00Z Error: connect ECONNREFUSED host:5432\n2026-01-01T10:01:00Z Error: connect ECONNREFUSED host:5432');assert.equal(r.findings.length,1);assert.equal(r.findings[0].count,2);assert.deepEqual(r.findings[0].locations.map(l=>l.line),[1,2]);assert.equal(r.findings[0].rule,'network-failure');});
@@ -214,4 +215,41 @@ test('wrapped GitHub logs still compare with raw and hashed pre-normalization ba
     assert.deepEqual(shared.findings.map(({status,count}) => [status,count]), [['existing',2],['new',1]]);
     assert.doesNotMatch(JSON.stringify(shared), /linux-test|windows-test/);
   }
+});
+
+test('redactReport masks addresses and keeps look-alikes, signatures and positions',()=>{
+  const mask=text=>redactReport({evidence:text}).evidence;
+  for(const text of ['jane.doe+ci@mail.example.com','<jane@example.com>','mailto:jane@example.co.uk.','joão@exemplo.com.br','é@exemplo.com','jane@exämple.com','jane@xn--exmple-cua.com',"o'brien@example.com",'jane%40example.com','jane@2x.example.com','jane@empresa.com.py','ASIA'+'A1'.repeat(8)])
+    assert.match(mask(text),/^(?:<|mailto:)?\[REDACTED\][>.]?$/,text);
+  for(const text of ['git@github.com:owner/repo.git','actions/checkout@v4.2.2','lodash@4.17.21','pkg@1.2.0-rc.next','icon@2x.png','logo@large.png','getty@tty1.service','@types/node','user@localhost','Region.AsiaPacificSingapore','asiapacificsoutheast'])
+    assert.equal(mask(text),text);
+  assert.equal(mask('jane@example.com_2024.log'),'[REDACTED]_2024.log');
+  assert.equal(mask("to='jane@example.com1'"),"to='[REDACTED]1'");
+  assert.equal(mask('jane@example.com.png'),'[REDACTED]');
+  assert.equal(mask("b'_jane@example.com'"),"b'[REDACTED]'");
+  // An excerpt that ends inside an address.
+  for(const part of ['jane@','jane@examp','jane@example.','jane@mail.example.c'])
+    assert.equal(mask(part.padStart(1200)),'[REDACTED]'.padStart(1200-part.length+10),part);
+  const source={signature:'a@b.com',locations:[{file:'jane@example.com.log',line:7,context:['by jane@example.com',null]}],count:2};
+  assert.deepEqual(redactReport(source),{signature:'a@b.com',locations:[{file:'[REDACTED]',line:7,context:['by [REDACTED]',null]}],count:2});
+  assert.equal(source.locations[0].line,7);
+  assert.equal(source.locations[0].context[0],'by jane@example.com');
+  const started=performance.now();
+  mask('a'.repeat(200000)+'@'+'b.'.repeat(100000));mask('a@'.repeat(100000));mask("a'".repeat(100000));mask(('checkout@'+'a'.repeat(40)+' ').padEnd(1200,'x '));mask(('a@'+'a'.repeat(1100)).padEnd(1200));mask(('a@'+'b.'.repeat(599)).slice(0,1200));
+  assert.ok(performance.now()-started<2000);
+});
+test('a redacted report leaves out masked test names and still works as a baseline',async()=>{
+  const log='FAILED users/admin@host.py::test_a\nFAILED tests/test_b.py::test_b';
+  const shared=redactReport(await exportReport(scan(log)));
+  assert.deepEqual(shared.testObservations.map(o=>o.name),['tests/test_b.py::test_b']);
+  const next=scan(log.replace('FAILED tests','PASSED tests'),{baseline:shared});
+  assert.deepEqual(next.testChanges.map(c=>[c.name,c.previous,c.current]),[['tests/test_b.py::test_b','failed','passed']]);
+});
+test('an address cut off in a source snippet is masked',()=>{
+  const start='token=abcdefghijklmnopqrstuvwxyz ', email='jane.doe@example.com';
+  const line=start+'x'.repeat(1200-'token=[REDACTED] '.length-15)+' '+email;
+  const report=enrich(scan('src/a.ts(1,1): error TS2322: Type string is not assignable to type number.'),{'src/a.ts':line});
+  const [snippet]=redactReport(report).findings[0].codeLocations[0].snippet;
+  assert.match(snippet.text,/x \[REDACTED\]$/);
+  assert.doesNotMatch(snippet.text,/jane|abcdef/);
 });
