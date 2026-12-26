@@ -2,7 +2,7 @@ export const rules = [
   {id:'dependency-conflict', match:/ERESOLVE|unable to resolve dependency tree|ResolutionImpossible/i, title:['Dependency resolution conflict','Conflito de dependências'], hint:['Compare the requested and peer dependency ranges. Update compatible versions together and regenerate the lockfile with the project package manager.','Compare as versões exigidas pelas dependências e peers. Atualize versões compatíveis em conjunto e regenere o lockfile com o gerenciador do projeto.']},
   {id:'lockfile-drift', match:/ERR_PNPM_OUTDATED_LOCKFILE|npm ci.*(?:in sync|package-lock)|package\.json and.{0,512}lock.{0,512}not in sync|frozen.lockfile.*(?:outdated|not up.to.date)/i, title:['Manifest and lockfile disagree','Manifesto e lockfile divergentes'], hint:['Regenerate the lockfile locally using the same package manager version as CI, review the diff, and commit it with the manifest.','Regenere o lockfile localmente com a mesma versão do gerenciador usada no CI, revise o diff e faça o commit com o manifesto.']},
   {id:'missing-module', match:/Cannot find module|Cannot find package|Module not found:|ERR_MODULE_NOT_FOUND|^(?:[a-z_]\w*\.)*ModuleNotFoundError:|^(?:(?:[a-z_]\w*\.)*\w*Error:\s*)?No module named\b/i, title:['Module could not be resolved','Módulo não encontrado'], hint:['Check the module name, declared dependencies, workspace install step and case-sensitive paths. Confirm the import exists on a clean checkout.','Verifique o nome, dependências declaradas, instalação do workspace e maiúsculas nos caminhos. Confirme o import em um checkout limpo.']},
-  {id:'type-error', match:/(?:error )?TS\d{4,5}:|\b(?:mypy|pyright)\b.*error:|error\[E\d{4}\]/i, title:['Static type or compiler diagnostic','Erro de tipos ou compilação'], hint:['Inspect the diagnostic at the reported source location. Reproduce with the same compiler version and configuration before changing types.','Inspecione o diagnóstico na localização indicada. Reproduza com a mesma versão e configuração do compilador antes de alterar tipos.']},
+  {id:'type-error', match:/\b(?:error\s+)?TS\d{4,5}\b|\b(?:mypy|pyright)\b.*error:|error\[E\d{4}\]/i, title:['Static type or compiler diagnostic','Erro de tipos ou compilação'], hint:['Inspect the diagnostic at the reported source location. Reproduce with the same compiler version and configuration before changing types.','Inspecione o diagnóstico na localização indicada. Reproduza com a mesma versão e configuração do compilador antes de alterar tipos.']},
   {
     id:'maven-compilation',
     match:/^\[ERROR\]\s+(?:(?:Failed to compile sources\.\s+)?Compilation (?:error|failure)(?:\s*:|$)|Failed to execute goal org\.apache\.maven\.plugins:maven-compiler-plugin:[^:\s]+:(?:compile|testCompile)(?=\s|:)[^:]*:\s*Compilation failure\b)/i,
@@ -26,14 +26,14 @@ const codes = {
   'dependency-conflict': /\b(ERESOLVE)\b/i,
   'lockfile-drift': /\b(ERR_PNPM_OUTDATED_LOCKFILE)\b/i,
   'missing-module': /\b((?:ERR_)?MODULE_NOT_FOUND)\b/i,
-  'type-error': /\b(TS\d{4,5}):/i,
+  'type-error': /\b(TS\d{4,5})\b/i,
   'permission-denied': /\b(EACCES)\b/i,
   'network-failure': /\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT)\b/i,
   'disk-full': /\b(ENOSPC)\b/i
 };
 
 export function errorCode(rule, line) {
-  const compiler = /\berror\s+(TS\d{4,5}):|\berror\[(E\d{4})\]/i.exec(line);
+  const compiler = /\b(?:error\s+)?(TS\d{4,5})\b|\berror\[(E\d{4})\]/i.exec(line);
   const npm = /^(?:##\[error\]\s*)?npm\s+(?:ERR!|error)\s+code\s+([A-Z][A-Z0-9_]+)$/i.exec(line);
   const code = compiler?.[1] ?? compiler?.[2] ?? npm?.[1] ?? codes[rule]?.exec(line)?.[1];
   if (code) return code.toUpperCase();

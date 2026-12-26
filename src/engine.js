@@ -283,9 +283,9 @@ export function markdown(report, options) {
 }
 
 function limitGroups(errorGroups, top) {
-  if (top === undefined) return {groups: errorGroups, hidden: 0};
-  if (!Number.isSafeInteger(top) || top < 1) throw new RangeError('top must be a positive integer');
   const ranked = [...errorGroups].sort((a, b) => b.count - a.count);
+  if (top === undefined) return {groups: ranked, hidden: 0};
+  if (!Number.isSafeInteger(top) || top < 1) throw new RangeError('top must be a positive integer');
   return {groups: ranked.slice(0, top), hidden: Math.max(0, ranked.length - top)};
 }
 const hiddenNotice = (hidden, pt) => pt
