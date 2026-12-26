@@ -127,11 +127,30 @@ function compareSignatures(previous, lookup) {
   return {existing, resolved};
 }
 
+// Rust prints "error: message" with the source span on the next line. Clippy
+// names the lint in the help link of that block, which ends at a blank line.
+const rustError = /^(?:##\[error\]\s*)?error(?:\[E\d{4}\])?:/i;
+const compilerRule = rules.find(rule => rule.id === 'type-error');
+function rustDiagnostic(line, all, index) {
+  if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
+  for (let i = index + 2; i < Math.min(all.length, index + 60); i++) {
+    const text = clean(all[i]);
+    if (!text || rustError.test(text)) break;
+    const lint = /\/rust-clippy\/\S*#([a-z][a-z0-9_]*)$/.exec(text)?.[1];
+    if (lint) return {code: 'clippy::' + lint};
+  }
+  return {code: null};
+}
+
 function reportedFile(line, nextLine, rule) {
+  if (rule === 'rust-panic' || rule === 'test-failure') {
+    const place = /\b(?:panicked at (?:'.*', )?|did not panic as expected at )(\S.*?):\d+:\d+:?$/.exec(line)?.[1];
+    if (place) return place.replaceAll('\\', '/').replace(/^\.\//, '');
+  }
   const options = {relativeOnly: false, diagnosticOnly: true};
   const source = sourceLocations(line, options)[0];
   if (source) return source.path;
-  if (/^(?:##\[error\]\s*)?error\[E\d{4}\]:/i.test(line)) {
+  if (rustError.test(line)) {
     const span = /^-->\s+(.+)$/.exec(clean(nextLine ?? ''));
     return span ? sourceLocations(span[1], options)[0]?.path : undefined;
   }
@@ -139,6 +158,12 @@ function reportedFile(line, nextLine, rule) {
     const testFile = /^FAIL(?:ED)?\s+([\w@.\/\\-]+\.[A-Za-z][\w]*)(?=\s|$)/i.exec(line)?.[1];
     return testFile?.replaceAll('\\', '/').replace(/^\.\//, '');
   }
+}
+
+// Current Rust versions print the panic message on the line after the location.
+function evidenceFor(rule, line, nextLine) {
+  const message = rule === 'rust-panic' && line.endsWith(':') ? clean(nextLine ?? '') : '';
+  return (message ? line + ' ' + message : line).slice(0, 1200);
 }
 
 function recordError(errorGroups, finding, code, sourcePath, logFile, logLine, locationIndex) {
@@ -227,9 +252,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
         }
       }
       if(outcome?.outcome==='passed')continue;
-      const {rule,code}=classify(line);
+      let {rule,code}=classify(line);
       if(!rule)continue;
+      const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
+      if(rust){
+        rule=compilerRule;
+        code??=rust.code;
+      }
       const key=signature(rule.id,line);
+      // These lines used to be generic errors; keep older baselines comparable.
+      if(rust)aliases.set(signature('generic-error',line),key);
       if(raw!==unwrapped){
         const oldLine=cleanTimestamp(raw), previousRule=classify(oldLine).rule;
         if(previousRule){
@@ -241,7 +273,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       let item=groups.get(key);
       if (!item) {
         if(groups.size>=5000)throw Error('Log exceeds 5000 signatures');
-        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:line.slice(0,1200),count:0,locations:[]};
+        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
         groups.set(key,item);
       }
       item.count++;
