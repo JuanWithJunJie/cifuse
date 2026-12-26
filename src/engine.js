@@ -292,6 +292,15 @@ export function analyze(sources, {lang='en', baseline}={}) {
     ...group,
     files: Array.from(files.values(), ({findings, ...file}) => ({...file, findings: [...findings.values()]}))
   }));
+  // Rank TypeScript codes within their original slots so unrelated CI groups keep their order.
+  const tsIndexes = [];
+  for (const [index, group] of grouped.entries()) {
+    if (/^TS\d{4,5}$/.test(group.code)) tsIndexes.push(index);
+  }
+  if (tsIndexes.length > 1) {
+    const ranked = tsIndexes.map(index => grouped[index]).sort((a, b) => b.count - a.count);
+    tsIndexes.forEach((index, position) => { grouped[index] = ranked[position]; });
+  }
   const delta = baseline ? deltaCounts(findings, comparison.resolved) : {new: null, resolved: null};
   const report={schemaVersion:1,lang:locale?'pt-BR':'en',summary:{files:sources.length,lines,signals:findings.reduce((n,f)=>n+f.count,0),groups:findings.length,...delta},findings,errorGroups:grouped};
   if(observations.size){
