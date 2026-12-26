@@ -3,11 +3,11 @@ import {lstat} from 'node:fs/promises';
 import {appendSummary,boundedRead,boundedText,inputPath} from '../src/io.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
-import {analyze,annotations,junit,markdown,terminalReport,MAX_BYTES,exportReport,parseBaseline} from '../src/engine.js';
+import {analyze,annotations,junit,markdown,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse 0.2.1 — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
-              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--summary]
+              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--summary]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
   gh run view ID --log-failed | cifuse scan -
@@ -21,6 +21,9 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
   --top N                     Show only the top N highest-count failure groups
+  --redact                    Also mask email addresses and temporary AWS key IDs in the report.
+                              Leaves out test names with an address. Does not change --patch files.
+                              Common tokens and keys are always masked.
   --summary                   Append the Markdown report to GITHUB_STEP_SUMMARY when set
   --repo PATH                 Read tracked source/config files for context
   --repository OWNER/REPO     Link verified source locations (requires --commit)
@@ -31,7 +34,7 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --open-pr                   Push validated repair and open PR (git/gh auth required)
 Validation executes project code. Only use trusted repositories and commands.`;
 async function main() {
-  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false;
+  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});
@@ -53,6 +56,7 @@ async function main() {
     else if(arg==='--top')top=take();
     else if(arg==='--local-details')localDetails=true;
     else if(arg==='--summary')summary=true;
+    else if(arg==='--redact')redacted=true;
     else if(arg==='--lang')options.lang=take();
     else if(arg==='--baseline')options.baseline=parseBaseline(await boundedRead(take()));
     else if(arg==='--fail-on')failOn=take();
@@ -102,9 +106,10 @@ async function main() {
   if(fix)report.repair=await repair(repo,report,{command,patchPath,openPr,repository});
   else if(command)report.validation=validateCommand(command,repo);
   if((report.validation&&!report.validation.passed)||(report.repair&&report.repair.status!=='validated'))process.exitCode=1;
-  const shared=await exportReport(report,options.baseline);
+  const exported=await exportReport(report,options.baseline);
+  const shared=redacted?redactReport(exported):exported;
   if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
-  const output=localDetails ? terminalReport(report,shared,{top}) :
+  const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
     format==='junit' ? junit(shared,{top}) : markdown(shared,{top});
   if(output)console.log(output);

@@ -70,7 +70,7 @@ export function enrich(report,files={}, {repository,commit}={}) {
       if(!cache.has(location.path)&&Object.hasOwn(files,location.path))cache.set(location.path,files[location.path].split(/\r?\n/));
       const lines=cache.get(location.path);
       const verified=!!lines&&location.line>0&&location.line<=lines.length;
-      f.codeLocations.push({...location,verified,snippet:verified?lines.slice(Math.max(0,location.line-3),location.line+2).map((text,i)=>({line:Math.max(1,location.line-2)+i,text:redact(text.slice(0,1200))})):[],url:verified&&/^[\w.-]+\/[\w.-]+$/.test(repository||'')&&/^[a-f0-9]{40}$/.test(commit||'')?`https://github.com/${repository}/blob/${commit}/${location.path.split('/').map(encodeURIComponent).join('/')}#L${location.line}`:null});
+      f.codeLocations.push({...location,verified,snippet:verified?lines.slice(Math.max(0,location.line-3),location.line+2).map((text,i)=>({line:Math.max(1,location.line-2)+i,text:redact(text).slice(0,1200)})):[],url:verified&&/^[\w.-]+\/[\w.-]+$/.test(repository||'')&&/^[a-f0-9]{40}$/.test(commit||'')?`https://github.com/${repository}/blob/${commit}/${location.path.split('/').map(encodeURIComponent).join('/')}#L${location.line}`:null});
     }
     const context=f.rule==='missing-module'?f.locations.flatMap(l=>l.context).join('\n'):'';
     f.codeDiagnostics=f.rule!=='missing-module'?[]:imports.filter(d=>(context.includes(d.specifier)||f.codeLocations.some(l=>l.path===d.path&&Math.abs(l.line-d.line)<=2)));

@@ -83,7 +83,7 @@ A correção usa um worktree temporário do Git e preserva o checkout original. 
 
 `npm run benchmark` mede um pequeno conjunto de saídas reais de comandos Node executados intencionalmente com falhas, mais controles de sucesso. Não representa precisão geral nem economia comprovada de tempo.
 
-Os exemplos fixados são anteriores a estas mudanças. Revise os SHAs antes de adotar. Neste checkout, use `node bin/cifuse.js build.log --local-details --lang pt-BR` em um terminal privado para ver a linha marcada com `>` e seu contexto. Acrescente `--repo .` para ver trechos de código verificados. O modo recusa saída redirecionada, CI e `--format`. A filtragem de credenciais é parcial.
+Os exemplos fixados são anteriores a estas mudanças. Revise os SHAs antes de adotar. Neste checkout, use `node bin/cifuse.js build.log --local-details --lang pt-BR` em um terminal privado para ver a linha marcada com `>` e seu contexto. Acrescente `--repo .` para ver trechos de código verificados. O modo recusa saída redirecionada, CI e `--format`. A filtragem de credenciais é parcial. Com `--redact`, endereços de e-mail e IDs de chaves temporárias da AWS também são ocultados no relatório, mas não nos patches de reparo.
 
 O Markdown padrão, JSON, downloads, resumo da Action e comentários omitem trechos, argumentos e saída da validação. No JSON v1, `diagnosis.evidence` contém apenas o título da regra em uma lista. Assinaturas exportadas usam SHA-256 e a comparação aceita baselines antigas. Nomes, caminhos, identificadores de testes, metadados e patches podem ser sensíveis. As 12 regras não substituem SAST, auditoria ou o status dos testes.
 

@@ -49,6 +49,31 @@ test('local TTY distinguishes TS2322 messages at one position while exports stay
     assert.doesNotMatch(result.stderr,/AlphaType|GammaType|neverDisplayThis/);
   }
 });
+test('--redact masks addresses in every output and keeps lines, files and baselines',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-redact-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'jane@example.com.log');
+  await writeFile(file,'setup\nError: cannot notify jane@example.com\nError: cannot notify joe@example.org\nAuthorization: Bearer abc.def\n');
+  const run=(...args)=>cli(file,...args);
+  const plain=JSON.parse(run('--format','json').stdout), masked=JSON.parse(run('--format','json','--redact').stdout);
+  assert.equal(plain.findings.length,2);
+  assert.deepEqual(masked.findings.map(f=>f.signature),plain.findings.map(f=>f.signature));
+  assert.deepEqual(masked.findings.map(f=>f.locations.map(l=>l.line)),[[2],[3]]);
+  for(const format of ['json','markdown','github','junit']){
+    const result=run('--format',format,'--redact');
+    assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,/REDACTED/);
+    assert.doesNotMatch(result.stdout,/jane|example\.(?:com|org)/);
+  }
+  const env={...process.env};delete env.CI;delete env.GITHUB_ACTIONS;
+  const local=spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent("Object.defineProperty(process.stdout,'isTTY',{value:true})"),
+    'bin/cifuse.js',file,'--local-details','--redact'],{env,encoding:'utf8'});
+  assert.equal(local.status,0,local.stderr);
+  assert.equal(local.stdout.match(/^  > Error: cannot notify \[REDACTED\]$/gm)?.length,2);
+  assert.doesNotMatch(local.stdout,/jane|joe|abc\.def/);
+  const baseline=join(dir,'base.json');await writeFile(baseline,JSON.stringify(masked));
+  assert.equal(run('--baseline',baseline,'--fail-on','new').status,0);
+});
 test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,8);});
 for(const [stack,signatures,groups] of [
   ['node',2,[['ERR_MODULE_NOT_FOUND',2],['test-failure',1]]],
