@@ -253,3 +253,72 @@ test('an address cut off in a source snippet is masked',()=>{
   assert.match(snippet.text,/x \[REDACTED\]$/);
   assert.doesNotMatch(snippet.text,/jane|abcdef/);
 });
+
+test('extracts TS error codes and location information from standard tsc diagnostic lines in a single log', () => {
+  const log = [
+    'src/a.ts(10,5): error TS2322: Type "string" is not assignable to type "number".',
+    'src/a.ts(15,3): error TS2322: Type "boolean" is not assignable to type "number".',
+    'src/b.ts(20,1): error TS2307: Cannot find module "./missing".',
+    'src/c.ts(5,8): error TS2339: Property "foo" does not exist on type "Bar".',
+    'src/c.ts(8,2): error TS2339: Property "bar" does not exist on type "Bar".',
+    'src/c.ts(12,4): error TS2339: Property "baz" does not exist on type "Bar".'
+  ].join('\n');
+
+  const report = scan(log);
+  assert.equal(report.summary.groups, 6);
+  const ts2339 = report.errorGroups.find(g => g.code === 'TS2339');
+  assert.equal(ts2339.count, 3);
+  assert.equal(ts2339.files[0].path, 'src/c.ts');
+
+  const md = markdown(report);
+  const headings = md.match(/^## TS\d+ · /gm);
+  assert.deepEqual(headings, [
+    '## TS2339 · ',
+    '## TS2322 · ',
+    '## TS2307 · '
+  ]);
+});
+
+test('groups TS error codes across multiple tsc logs ordered by frequency count descending', () => {
+  const report = analyze([
+    {
+      name: 'tsc-build-1.log',
+      text: [
+        'src/components/Header.tsx(12,7): error TS2322: Type "null" is not assignable to type "string".',
+        'src/components/Footer.tsx(8,3): error TS2307: Cannot find module "./styles".'
+      ].join('\n')
+    },
+    {
+      name: 'tsc-build-2.log',
+      text: [
+        'src/utils/format.ts(45,12): error TS2322: Type "undefined" is not assignable to type "string".',
+        'src/utils/format.ts(50,2): error TS2322: Type "number" is not assignable to type "string".'
+      ].join('\n')
+    }
+  ]);
+
+  assert.equal(report.summary.files, 2);
+  assert.deepEqual(report.errorGroups.map(g => [g.code, g.count]), [
+    ['TS2322', 3],
+    ['TS2307', 1]
+  ]);
+  const ts2322Group = report.errorGroups.find(g => g.code === 'TS2322');
+  assert.equal(ts2322Group.files.length, 2);
+  assert.deepEqual(
+    ts2322Group.files.map(f => f.path),
+    ['src/components/Header.tsx', 'src/utils/format.ts']
+  );
+  const md = markdown(report);
+  assert.match(md, /## TS2322 · [\s\S]*## TS2307 · /);
+});
+
+test('only real TypeScript diagnostic groups are ranked in their existing slots', () => {
+  const log = [
+    'See TS9999 in the release notes',
+    'a.ts(1,1): error TS2322: incompatible',
+    'ENOSPC',
+    'b.ts(2,1): error TS2339: missing property',
+    'c.ts(3,1): error TS2339: another property'
+  ].join('\n');
+  assert.deepEqual(scan(log).errorGroups.map(group => group.code), ['TS2339', 'ENOSPC', 'TS2322']);
+});
