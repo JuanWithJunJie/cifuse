@@ -5,6 +5,7 @@ const translations={
 source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
 const originals=new Map([...document.querySelectorAll('[data-i18n]')].map(el=>[el,el.innerHTML]));
 let lang='en',sources=[],baseline,report,codeFiles={};
+let toolFilter;
 let generation=0,logs=0,policies=0,code=0,shared,exportStatus,logLoadState;
 const read=async file=>new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
 function language(){document.documentElement.lang=lang;document.title=lang==='en'?'CIFuse · CI failure workbench':'CIFuse · Investigação de falhas de CI';for(const [el,original] of originals){el.innerHTML=lang==='en'?original:translations[el.dataset.i18n];}$('language').textContent=lang==='en'?'PT-BR':'EN';$('language').setAttribute('aria-label',lang==='en'?'Switch language to Brazilian Portuguese':'Mudar idioma para inglês');$('log').placeholder=lang==='en'?'Paste a CI log here…':'Cole um log de CI aqui…';if(report)return run();if(logLoadState)showLogLoadState(logLoadState);updateExportStatus();}
@@ -84,22 +85,83 @@ function render() {
   }
 
   const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
+  const groups = [];
   for (const group of report.errorGroups) {
     const details = node('details', '', 'error-group');
     details.open = true;
     const title = group.code ? `${group.code} · ${group.title}` : group.title;
-    details.append(groupSummary(title, group.count));
+    const summary = groupSummary(title, group.count);
+    details.append(summary);
+    const item = {element: details, counter: summary.children[1], files: []};
+    groups.push(item);
     for (const file of group.files) {
       const fileDetails = node('details', '', 'file-group');
       fileDetails.open = true;
       const label = file.kind === 'source' ? t('Source file', 'Arquivo') : 'Log';
-      fileDetails.append(groupSummary(`${label}: ${file.path}`, file.count));
-      for (const entry of file.findings) fileDetails.append(renderFinding(findings.get(entry.signature), file, entry));
+      const fileSummary = groupSummary(`${label}: ${file.path}`, file.count);
+      fileDetails.append(fileSummary);
+      const entries = file.findings.map(entry => {
+        const finding = findings.get(entry.signature);
+        const element = renderFinding(finding, file, entry);
+        fileDetails.append(element);
+        return {element, count: entry.count, tool: toolOf(finding, file)};
+      });
+      item.files.push({element: fileDetails, counter: fileSummary.children[1], entries});
       details.append(fileDetails);
     }
-    root.append(details);
   }
+  const chips = toolChips(groups);
+  if (chips) root.append(chips);
+  root.append(...groups.map(group => group.element));
   if (!stats.signals) root.append(node('p', t('No known failure patterns found. Inspect the original log for unsupported errors.', 'Nenhum padrão conhecido encontrado. Inspecione o log original para erros não suportados.')));
+}
+
+// Known tools in display order. A finding gets the first tool that its evidence or source file matches.
+const tools = [
+  ['Maven', /\bmaven\b|\.java\b|^\[ERROR\] (?:COMPILATION|Failed to)/i],
+  ['Cargo', /\berror\[E\d{4}\]|\.rs\b|\bcargo\b|^thread '.*' (?:\(\d+\) )?panicked at/i],
+  ['Python', /\.py\b|\b(?:mypy|pyright|pytest|pip)\b|ModuleNotFoundError|No module named|ResolutionImpossible/i],
+  ['Go', /\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
+  ['Node', /\bTS\d{4,5}\b|\b(?:npm|pnpm|yarn|node)\b|ERESOLVE|ERR_[A-Z]|\.[cm]?[jt]sx?\b|Cannot find (?:module|package)|JavaScript heap/i],
+];
+const toolOf = (finding, file) => {
+  const text = file.kind === 'source' ? `${finding.evidence}\n${file.path}` : finding.evidence;
+  return tools.find(([, match]) => match.test(text))?.[0] ?? 'other';
+};
+
+// Shows only the findings of one tool. Hiding keeps focus and open sections as they are.
+function toolChips(groups) {
+  const entries = groups.flatMap(group => group.files.flatMap(file => file.entries));
+  const total = key => entries.reduce((sum, entry) => sum + (!key || entry.tool === key ? entry.count : 0), 0);
+  const keys = [...tools.map(([name]) => name), 'other'].filter(key => total(key));
+  if (keys.length < 2) {
+    toolFilter = undefined;
+    return;
+  }
+  if (!keys.includes(toolFilter)) toolFilter = undefined;
+  const bar = node('div', '', 'tool-filter');
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', t('Filter by tool', 'Filtrar por ferramenta'));
+  const chips = [undefined, ...keys].map(key => {
+    const label = key === undefined ? t('All', 'Todas') : key === 'other' ? t('Other', 'Outras') : key;
+    const chip = node('button', `${label} (${total(key)})`);
+    chip.onclick = () => { toolFilter = key; apply(); };
+    bar.append(chip);
+    return [key, chip];
+  });
+  function apply() {
+    for (const [key, chip] of chips) chip.setAttribute('aria-pressed', key === toolFilter);
+    const show = (item, count) => {
+      item.element.hidden = !count;
+      if (item.counter) item.counter.textContent = `×${count}`;
+      return count;
+    };
+    for (const group of groups)
+      show(group, group.files.reduce((sum, file) => sum + show(file, file.entries.reduce(
+        (n, entry) => n + show(entry, !toolFilter || entry.tool === toolFilter ? entry.count : 0), 0)), 0));
+  }
+  apply();
+  return bar;
 }
 
 function groupSummary(title, count) {
@@ -121,7 +183,7 @@ $('code-files').onchange=async()=>{const id=++code;try{
  codeFiles=next;
  $('code-count').textContent=`${selected.length} ${t('source/config files loaded','arquivos de código/configuração carregados')}`;if(report)run();
 }catch(e){if(id!==code)return;codeFiles={};$('code-count').textContent='';error(e);}};
-$('analyze').onclick=run;
+$('analyze').onclick=()=>{toolFilter=undefined;return run();};
 $('log').oninput=()=>{generation++;logs++;shared=report=undefined;setExportStatus();sources=[];$('files').value='';if(logLoadState)showLogLoadState('ready');};
 function showLogLoadState(state){
   logLoadState=state;
@@ -169,7 +231,7 @@ Error: connect ECONNREFUSED 127.0.0.1:5432
 FAIL tests/auth.test.ts
 AssertionError: expected 200, received 503
 Process completed with exit code 1`;
-$('sample').onclick=()=>{logLoadState=undefined;logs++;sources=[];$('files').value='';$('log').value=sample;return run();};
+$('sample').onclick=()=>{toolFilter=undefined;logLoadState=undefined;logs++;sources=[];$('files').value='';$('log').value=sample;return run();};
 for(const format of ['json','markdown'])$(format).onclick=e=>{const button=e?.currentTarget||$(format);if(!shared){setExportStatus('empty');button.focus();return;}const a=document.createElement('a');const url=URL.createObjectURL(new Blob([format==='json'?JSON.stringify(shared,null,2):markdown(shared)],{type:format==='json'?'application/json':'text/markdown'}));a.href=url;a.download=`cifuse-report.${format==='json'?'json':'md'}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setExportStatus(format);button.focus();};
 $('clear').onclick=()=>{logLoadState=undefined;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
 $('copy-command').onclick=async()=>{try{await navigator.clipboard.writeText('npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo');$('copy-command').textContent=t('Copied','Copiado');}catch{$('copy-command').textContent=t('Select the command to copy','Selecione o comando para copiar');}};

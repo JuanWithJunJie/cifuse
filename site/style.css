@@ -7,6 +7,9 @@
 .error-group>summary:focus-visible,.file-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .file-group{margin:0 8px 8px;background:#111d29}
 .file-group>summary{font:11px/1.6 ui-monospace,monospace}
+.tool-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.tool-filter button{padding:4px 12px;border-radius:99px;font-size:12px}
+.tool-filter button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .group-count{float:right;margin-left:8px;color:var(--accent);font:11px/1.6 ui-monospace,monospace}
 .file-group .finding{margin:0 7px 7px;padding:10px}
 .finding .diagnostic-count{margin:0 0 6px;color:var(--accent);font:11px/1.6 ui-monospace,monospace}
