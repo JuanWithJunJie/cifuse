@@ -3,6 +3,7 @@ import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
 import {pytestReader} from './pytest.js';
+import {goReader} from './go.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -142,6 +143,7 @@ const rustError = /^(?:##\[error\]\s*)?error(?:\[E\d{4}\])?:/i;
 const compilerRule = rules.find(rule => rule.id === 'type-error');
 const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
+const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
   for (let i = index + 2; i < Math.min(all.length, index + 60); i++) {
@@ -248,6 +250,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const all=source.text.split(/\r?\n/,100001-lines); lines+=all.length;
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
+    const readGo=goReader(all,clean), goPackages=new Map();
     let readDocker=dockerReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
@@ -272,6 +275,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
         }
       }
       let lint=readLint(line,i);
+      const go=lint?undefined:readGo(line,i);
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
@@ -292,6 +296,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
         rule=lintRule;
         code=lint.code;
       }
+      if(!test&&go&&(!rule||broadRules.includes(rule.id))){
+        if(!go.rule){
+          // Older baselines stored this line instead of the failures of its package.
+          if(rule&&goPackages.has(go.covered))rememberAlias(signature(rule.id,line),goPackages.get(go.covered));
+          continue;
+        }
+        rule=rules.find(entry=>entry.id===go.rule);
+        code=go.code;
+        lint=go;
+      }
       if(test)({rule,code}=test);
       const found=test??lint;
       if(!rule)continue;
@@ -302,6 +316,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       const key=test?test.signature:docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
+      if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
       if(docker&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       // Only colours and cursor moves used to be removed.
