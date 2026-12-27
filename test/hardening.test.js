@@ -9,6 +9,7 @@ import {enrich} from '../src/context.js';
 import {validateCommand} from '../src/repair.js';
 import {runLogs} from '../src/github.js';
 import {boundedRead,writeNew,inputPath} from '../src/io.js';
+import packageMetadata from '../package.json' with {type:'json'};
 
 const cli=(args,input,guard='')=>spawnSync(process.execPath,
   ['--import','data:text/javascript,'+encodeURIComponent(guard),'bin/cifuse.js',...args],
@@ -22,7 +23,8 @@ test('offline CLI, stable results and clean errors',()=>{
     assert.equal(r.status,0);
     assert.equal(r.stdout,cli(args,'ENOSPC\n',guard).stdout);
   }
-  assert.equal(cli(['--version']).stdout.trim(),'0.2.1');
+  assert.equal(cli(['--version']).stdout.trim(),packageMetadata.version);
+  assert.ok(cli(['--help']).stdout.startsWith(`CIFuse ${packageMetadata.version} `));
   assert.equal(cli(['--help'],'','process.stdout.write=()=>process.stdout.emit("error",{code:"EPIPE"})').status,0);
   assert.doesNotMatch(cli(['--demo','--validate','private-sentinel']).stderr,/private-sentinel|\n +at /);
   assert.equal(cli(['-'],'Error: '+'TOKEN'.repeat(3100)).status,0);

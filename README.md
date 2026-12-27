@@ -19,7 +19,7 @@ A failed build often means scrolling through the same errors, copying evidence i
 Run the bundled example with Node.js 22+ and Git:
 
 ```sh
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo
+npx --yes github:brunnojob/cifuse#v0.3.0 --demo
 ```
 
 Requires Node.js 22+ and Git for the GitHub install. The initial install downloads source; local log analysis makes no network requests. Optional GitHub imports use the API. No npm registry release is required.
@@ -27,8 +27,8 @@ Requires Node.js 22+ and Git for the GitHub install. The initial install downloa
 In this checkout, run `node bin/cifuse.js --demo pytest` to group two failing tests from a synthetic log. Choose `node`, `pytest`, `go` or `cargo` after `--demo`, or omit the name for the original mixed build. These samples run offline and don't require the selected toolchain.
 
 ```sh
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 build.log --format json > report.json
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 next.log --baseline report.json --fail-on new
+npx --yes github:brunnojob/cifuse#v0.3.0 build.log --format json > report.json
+npx --yes github:brunnojob/cifuse#v0.3.0 next.log --baseline report.json --fail-on new
 ```
 
 In this checkout, `--baseline report.json` shows how many distinct failure signatures are new, resolved or unchanged. Use `--fail-on-new` (the same as `--fail-on new`) to fail the comparison only for new signatures, not for repeated occurrences.
@@ -101,7 +101,7 @@ See [the complete workflow, statuses and limits](docs/REPAIR.md). Run `npm run b
 
 ## Privacy and limits
 
-The pinned source and v0.2.1 Action examples predate this hardening. Review and update both pins after merging. Local files, stdin and demo need no network after installation. Only enable validation on trusted checkouts.
+Local files, stdin and demo need no network after installation. Only enable validation on trusted checkouts.
 
 For private triage in this checkout, run `node bin/cifuse.js build.log --local-details`. The interactive terminal marks the first retained matching line with `>` and shows neighboring lines. Add `--repo .` for verified source snippets. The Workbench also keeps details in memory. Filtering is best effort. Keep your screen private. This mode rejects redirected stdout, CI and explicit `--format` options.
 
@@ -137,7 +137,7 @@ steps:
       npm test 2>&1 | tee build.log
   - name: Summarize failure evidence
     if: ${{ !cancelled() && hashFiles('build.log') != '' }}
-    uses: brunnojob/cifuse@6a38b949f2607b472327631c15b685dff4a6b7e3 # v0.2.1
+    uses: brunnojob/cifuse@236504a8d57bf3779bd80f864c7d9a11507796f9 # reviewed Action commit for v0.3.0
     with:
       log: build.log
       lang: en
@@ -167,7 +167,7 @@ steps:
       ref: ${{ github.event.pull_request.head.sha }}
       persist-credentials: false
   # Run your existing test step and capture build.log first.
-  - uses: brunnojob/cifuse@6a38b949f2607b472327631c15b685dff4a6b7e3 # v0.2.1
+  - uses: brunnojob/cifuse@236504a8d57bf3779bd80f864c7d9a11507796f9 # reviewed Action commit for v0.3.0
     if: ${{ !cancelled() && hashFiles('build.log') != '' }}
     with:
       log: build.log

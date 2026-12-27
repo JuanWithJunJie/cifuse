@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- Add Node, pytest, Go and Cargo demo options, plus Maven diagnostics and improved Python and Node import messages.
+- Compare explicit pytest pass and fail outcomes across runs. Add compact baseline summaries and `--fail-on-new`.
+- Add grouped JUnit XML, Markdown clipboard output, and `--top` for compact CLI summaries.
+- Accept dropped log files in the Workbench and announce export state in English and Brazilian Portuguese.
+- Include GitLab CI and CircleCI offline log examples.
 - Remove terminal links, window titles and `tput` resets from logs before matching, not only colours (#56).
 - Filter the workbench report by tool (Node, Python, Go, Cargo, Maven) when a log mixes several (#31).
 - Add `--redact` to mask email addresses and temporary AWS key IDs in CLI output (#29).
