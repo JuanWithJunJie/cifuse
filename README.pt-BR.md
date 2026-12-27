@@ -11,7 +11,7 @@
 Seu build falhou e você precisa ler erros repetidos, copiar evidências e verificar se a falha já existia. O CIFuse automatiza essa triagem no terminal, no navegador e no resumo do GitHub Actions.
 
 ```sh
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo --lang pt-BR
+npx --yes github:brunnojob/cifuse#v0.3.0 --demo --lang pt-BR
 ```
 
 Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o código; a análise não faz requisições de rede.
@@ -19,8 +19,8 @@ Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o 
 Nesta cópia do repositório, execute `node bin/cifuse.js --demo pytest --lang pt-BR` para agrupar duas falhas de teste de um log fictício. Escolha `node`, `pytest`, `go` ou `cargo` após `--demo`, ou omita o nome para usar o exemplo original. Os exemplos funcionam offline, sem instalar as ferramentas simuladas.
 
 ```sh
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 build.log --format json > anterior.json
-npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 novo.log --baseline anterior.json --fail-on new
+npx --yes github:brunnojob/cifuse#v0.3.0 build.log --format json > anterior.json
+npx --yes github:brunnojob/cifuse#v0.3.0 novo.log --baseline anterior.json --fail-on new
 ```
 
 Nesta cópia do repositório, `--baseline anterior.json` mostra quantas assinaturas de falha são novas, foram resolvidas ou permanecem inalteradas. Use `--fail-on-new` (equivalente a `--fail-on new`) para que a comparação falhe apenas quando houver assinaturas novas, e não quando uma falha se repetir.
@@ -85,7 +85,7 @@ A correção usa um worktree temporário do Git e preserva o checkout original. 
 
 `npm run benchmark` mede um pequeno conjunto de saídas reais de comandos Node executados intencionalmente com falhas, mais controles de sucesso. Não representa precisão geral nem economia comprovada de tempo.
 
-Os exemplos fixados são anteriores a estas mudanças. Revise os SHAs antes de adotar. Neste checkout, use `node bin/cifuse.js build.log --local-details --lang pt-BR` em um terminal privado para ver a linha marcada com `>` e seu contexto. Acrescente `--repo .` para ver trechos de código verificados. O modo recusa saída redirecionada, CI e `--format`. A filtragem de credenciais é parcial. Com `--redact`, endereços de e-mail e IDs de chaves temporárias da AWS também são ocultados no relatório, mas não nos patches de reparo.
+Neste checkout, use `node bin/cifuse.js build.log --local-details --lang pt-BR` em um terminal privado para ver a linha marcada com `>` e seu contexto. Acrescente `--repo .` para ver trechos de código verificados. O modo recusa saída redirecionada, CI e `--format`. A filtragem de credenciais é parcial. Com `--redact`, endereços de e-mail e IDs de chaves temporárias da AWS também são ocultados no relatório, mas não nos patches de reparo.
 
 O Markdown padrão, JSON, downloads, resumo da Action e comentários omitem trechos, argumentos e saída da validação. No JSON v1, `diagnosis.evidence` contém apenas o título da regra em uma lista. Assinaturas exportadas usam SHA-256 e a comparação aceita baselines antigas. Nomes, caminhos, identificadores de testes, metadados e patches podem ser sensíveis. As 12 regras não substituem SAST, auditoria ou o status dos testes.
 
@@ -105,7 +105,7 @@ A interface começa em inglês e permite alternar para PT-BR. Idioma e dados fic
 ## Instalação pelo Marketplace
 
 ```yaml
-- uses: brunnojob/cifuse@6a38b949f2607b472327631c15b685dff4a6b7e3 # v0.2.1
+- uses: brunnojob/cifuse@236504a8d57bf3779bd80f864c7d9a11507796f9 # reviewed Action commit for v0.3.0
   with:
     log: build.log
     lang: pt-BR

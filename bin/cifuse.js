@@ -4,9 +4,10 @@ import {appendSummary,boundedRead,boundedText,inputPath} from '../src/io.js';
 import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
+import packageMetadata from '../package.json' with {type:'json'};
 import {analyze,annotations,junit,markdown,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
-const usage=`CIFuse 0.2.1 — evidence first CI triage
+const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
@@ -46,7 +47,7 @@ async function main() {
   while(args.length) {
     const arg=args.shift();
     if(arg==='--help'||arg==='-h'){console.log(usage);return;}
-    if(arg==='--version'){console.log('0.2.1');return;}
+    if(arg==='--version'){console.log(packageMetadata.version);return;}
     if(arg==='--repo')repo=inputPath(take());
     else if(arg==='--repository')repository=take();
     else if(arg==='--commit')commit=take();
