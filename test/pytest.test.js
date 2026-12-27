@@ -143,3 +143,10 @@ test('a baseline from before still knows the failures', async () => {
   assert.equal((await exportReport(scan(fixture.replaceAll(':12:', ':40:'), {baseline: shared}), shared)).summary.new, 0);
   assert.doesNotMatch(JSON.stringify(shared), /wrong price|test_many\[1/);
 });
+
+test('quiet runs count the same failing test separately', () => {
+  const log = ['= FAILURES =', '___ test_a ___', 'E   AssertionError: first run',
+    'tests/test_a.py:4: AssertionError', '1 failed in 0.01s', '= short test summary info =',
+    'FAILED tests/test_a.py::test_a - AssertionError: second run', '1 failed in 0.02s'].join('\n');
+  assert.deepEqual(groups(scan(log)), [['AssertionError', 2, ['tests/test_a.py']]]);
+});

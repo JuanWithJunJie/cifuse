@@ -167,7 +167,10 @@ export function pytestReader(all, {clean, classify, signatureFor, rules}) {
     }
     const next = section.exec(line)?.[1];
     if (next || runEnd.test(line)) {
-      if (!next) run.totals.push(index);
+      if (!next) {
+        run.totals.push(index);
+        finish();
+      }
       part = next;
       block = undefined;
       continue;
