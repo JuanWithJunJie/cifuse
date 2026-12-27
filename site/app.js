@@ -2,20 +2,117 @@ import {enrich} from './src/context.js';
 import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline} from './src/engine.js';
 const $=id=>document.getElementById(id);
 const translations={
-source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
+source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',share:'Copiar link',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
 const originals=new Map([...document.querySelectorAll('[data-i18n]')].map(el=>[el,el.innerHTML]));
 let lang='en',sources=[],baseline,report,codeFiles={};
-let toolFilter;
+let toolFilter,sharedOnly=false;
 let generation=0,logs=0,policies=0,code=0,shared,exportStatus,logLoadState;
+const SHARE_PREFIX='#report=v1.';
+const MAX_SHARE_HASH_CHARS=8192;
+const MAX_SHARE_JSON_BYTES=256*1024;
+const shareStatusMessages={
+  empty:['No report to export. Analyze a log first.','Nenhum relatório para exportar. Analise um log primeiro.'],
+  'share-copied':['Share link copied to clipboard.','Link compartilhado copiado para a área de transferência.'],
+  'share-too-large':[`Report is too large for a share link (limit: ${MAX_SHARE_HASH_CHARS} characters). Export JSON or Markdown instead.`,`Relatório grande demais para link compartilhado (limite: ${MAX_SHARE_HASH_CHARS} caracteres). Exporte JSON ou Markdown.`],
+  'share-unsupported':['Share links require a browser with CompressionStream support.','Links compartilhados exigem um navegador com suporte a CompressionStream.'],
+  'share-clipboard':['Could not copy the share link automatically. Allow clipboard access and try again.','Não foi possível copiar o link automaticamente. Permita o acesso à área de transferência e tente novamente.'],
+  'share-restored':['Restored sanitized report from shared link.','Relatório sanitizado restaurado a partir do link compartilhado.'],
+  'share-invalid':['Invalid or oversized share link.','Link compartilhado inválido ou grande demais.'],
+};
+function toBase64Url(bytes){
+  let binary='';
+  for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+  return btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+}
+function fromBase64Url(value){
+  if(!value||!/^[A-Za-z0-9_-]+$/.test(value)||value.length%4===1)throw Error('Invalid base64url');
+  const padded=value.replaceAll('-','+').replaceAll('_','/').padEnd(Math.ceil(value.length/4)*4,'=');
+  const binary=atob(padded);
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+async function readStreamBounded(stream,limit){
+  const reader=stream.getReader();
+  const chunks=[];
+  let total=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>limit){await reader.cancel();throw Error('Share payload exceeds limit');}
+      chunks.push(value);
+    }
+  }finally{reader.releaseLock();}
+  const out=new Uint8Array(total);
+  let offset=0;
+  for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.byteLength;}
+  return out;
+}
+async function encodeShareReport(data){
+  if(typeof CompressionStream!=='function')throw Error('share-unsupported');
+  const raw=new TextEncoder().encode(JSON.stringify(data));
+  const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const maxCompressed=Math.floor((MAX_SHARE_HASH_CHARS-SHARE_PREFIX.length)*3/4);
+  let compressed;
+  try{compressed=await readStreamBounded(stream,maxCompressed);}
+  catch{throw Error('share-too-large');}
+  const hash=SHARE_PREFIX+toBase64Url(compressed);
+  if(hash.length>MAX_SHARE_HASH_CHARS)throw Error('share-too-large');
+  return hash;
+}
+function isValidShareReport(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||value.schemaVersion!==1)return false;
+  if(value.lang!==undefined&&value.lang!=='en'&&value.lang!=='pt-BR')return false;
+  const s=value.summary;
+  if(!s||typeof s!=='object'||![s.groups,s.signals,s.lines].every(n=>Number.isSafeInteger(n)&&n>=0))return false;
+  if(!Array.isArray(value.findings)||value.findings.length>5000||!Array.isArray(value.errorGroups))return false;
+  const sigs=new Map();
+  for(const f of value.findings){
+    if(!f||typeof f!=='object'||typeof f.signature!=='string'||typeof f.title!=='string'||typeof f.hint!=='string'||typeof f.evidence!=='string'||!Array.isArray(f.locations))return false;
+    if(f.locations.some(l=>!l||typeof l!=='object'||typeof l.file!=='string'||!Number.isSafeInteger(l.line)||l.line<1))return false;
+    if(f.codeLocations!==undefined&&(!Array.isArray(f.codeLocations)||f.codeLocations.some(l=>!l||typeof l!=='object'||typeof l.path!=='string'||!Number.isSafeInteger(l.line)||l.line<1||!Array.isArray(l.snippet))))return false;
+    if(f.codeDiagnostics!==undefined&&(!Array.isArray(f.codeDiagnostics)||f.codeDiagnostics.some(d=>!d||typeof d!=='object'||typeof d.path!=='string'||!Number.isSafeInteger(d.line)||typeof d.specifier!=='string'||!Array.isArray(d.candidates))))return false;
+    if(f.diagnosis!==undefined&&(!f.diagnosis||typeof f.diagnosis!=='object'||!Array.isArray(f.diagnosis.checks)))return false;
+    sigs.set(f.signature,f);
+  }
+  for(const g of value.errorGroups){
+    if(!g||typeof g!=='object'||typeof g.title!=='string'||!Number.isSafeInteger(g.count)||g.count<0||!Array.isArray(g.files))return false;
+    for(const file of g.files){
+      if(!file||typeof file!=='object'||typeof file.path!=='string'||!Number.isSafeInteger(file.count)||file.count<0||!Array.isArray(file.findings))return false;
+      for(const entry of file.findings){
+        const finding=entry&&typeof entry==='object'?sigs.get(entry.signature):undefined;
+        if(!finding||!Number.isSafeInteger(entry.count)||entry.count<0||!Array.isArray(entry.locationIndexes))return false;
+        if(entry.locationIndexes.some(i=>!Number.isSafeInteger(i)||i<0||i>=finding.locations.length))return false;
+        if(!entry.locationIndexes.length&&(!entry.firstLocation||typeof entry.firstLocation!=='object'||typeof entry.firstLocation.file!=='string'||!Number.isSafeInteger(entry.firstLocation.line)||entry.firstLocation.line<1))return false;
+      }
+    }
+  }
+  if(value.testObservations!==undefined&&(!Array.isArray(value.testObservations)||value.testObservations.some(o=>!o||typeof o!=='object'||typeof o.name!=='string')))return false;
+  if(value.testChanges!==undefined&&(!Array.isArray(value.testChanges)||value.testChanges.some(c=>!c||typeof c!=='object'||typeof c.name!=='string'||!c.previousLocation||!c.currentLocation)))return false;
+  return true;
+}
+async function decodeShareReport(hash){
+  if(typeof DecompressionStream!=='function')throw Error('share-unsupported');
+  if(!hash||!hash.startsWith(SHARE_PREFIX)||hash.length>MAX_SHARE_HASH_CHARS)throw Error('share-invalid');
+  const compressed=fromBase64Url(hash.slice(SHARE_PREFIX.length));
+  const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const raw=await readStreamBounded(stream,MAX_SHARE_JSON_BYTES);
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(raw);
+  const parsed=parseBaseline(text);
+  if(!isValidShareReport(parsed))throw Error('share-invalid');
+  return parsed;
+}
 const read=async file=>new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-function language(){document.documentElement.lang=lang;document.title=lang==='en'?'CIFuse · CI failure workbench':'CIFuse · Investigação de falhas de CI';for(const [el,original] of originals){el.innerHTML=lang==='en'?original:translations[el.dataset.i18n];}$('language').textContent=lang==='en'?'PT-BR':'EN';$('language').setAttribute('aria-label',lang==='en'?'Switch language to Brazilian Portuguese':'Mudar idioma para inglês');$('log').placeholder=lang==='en'?'Paste a CI log here…':'Cole um log de CI aqui…';if(report)return run();if(logLoadState)showLogLoadState(logLoadState);updateExportStatus();}
+function language(){document.documentElement.lang=lang;document.title=lang==='en'?'CIFuse · CI failure workbench':'CIFuse · Investigação de falhas de CI';for(const [el,original] of originals){el.innerHTML=lang==='en'?original:translations[el.dataset.i18n];}$('language').textContent=lang==='en'?'PT-BR':'EN';$('language').setAttribute('aria-label',lang==='en'?'Switch language to Brazilian Portuguese':'Mudar idioma para inglês');$('log').placeholder=lang==='en'?'Paste a CI log here…':'Cole um log de CI aqui…';if(report){if(sharedOnly){render();updateExportStatus();return;}return run();}if(logLoadState)showLogLoadState(logLoadState);updateExportStatus();}
 $('language').onclick=()=>{lang=lang==='en'?'pt-BR':'en';return language();};
 const t=(en,pt)=>lang==='en'?en:pt;
 const node=(tag,text,className)=>{const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;};
-function updateExportStatus(){const el=$('export-status');if(!exportStatus){el.textContent='';return;}if(exportStatus==='empty'){el.textContent=t('No report to export. Analyze a log first.','Nenhum relatório para exportar. Analise um log primeiro.');return;}const format=exportStatus==='json'?'JSON':'Markdown';const file=exportStatus==='json'?'cifuse-report.json':'cifuse-report.md';el.textContent=t(`${format} report download requested (${file}).`,`Download do relatório ${format} solicitado (${file}).`);}
+function updateExportStatus(){const el=$('export-status');if(!exportStatus){el.textContent='';return;}const msg=shareStatusMessages[exportStatus];if(msg){el.textContent=t(msg[0],msg[1]);return;}const format=exportStatus==='json'?'JSON':'Markdown';const file=exportStatus==='json'?'cifuse-report.json':'cifuse-report.md';el.textContent=t(`${format} report download requested (${file}).`,`Download do relatório ${format} solicitado (${file}).`);}
 function setExportStatus(next){exportStatus=next;updateExportStatus();}
-function error(e){logLoadState=undefined;generation++;shared=undefined;$('results').replaceChildren(node('p',e.message,'error'));$('state').textContent=t('Input error','Erro de entrada');report=undefined;setExportStatus();}
-async function run(){if(logLoadState==='loading')return;logLoadState=undefined;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const current=enrich(analyze(input,{lang,baseline}),codeFiles);
+function error(e){logLoadState=undefined;sharedOnly=false;generation++;shared=undefined;$('results').replaceChildren(node('p',e.message,'error'));$('state').textContent=t('Input error','Erro de entrada');report=undefined;setExportStatus();}
+async function run(){if(logLoadState==='loading')return;logLoadState=undefined;sharedOnly=false;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const current=enrich(analyze(input,{lang,baseline}),codeFiles);
   const next=await exportReport(current,baseline);
   if(id!==generation)return;
   shared=next;report=current;report.summary=next.summary;
@@ -26,7 +123,7 @@ async function run(){if(logLoadState==='loading')return;logLoadState=undefined;c
 }catch(e){if(id===generation)error(e);}}
 function renderFinding(finding, file, entry) {
   const card = node('article', '', 'finding');
-  const status = baseline ? ' · ' + t(finding.status, finding.status === 'new' ? 'novo' : 'existente') : '';
+  const status = baseline && !sharedOnly ? ' · ' + t(finding.status, finding.status === 'new' ? 'novo' : 'existente') : '';
   card.append(node('p', `×${entry.count}${status}`, 'diagnostic-count'), node('code', finding.evidence), node('p', finding.hint));
   if (finding.diagnosis?.rootCause) {
     const cause = node('p', '', 'likely-cause');
@@ -64,7 +161,7 @@ function render() {
   $('state').textContent = t('Analysis complete', 'Análise concluída');
   const stats = report.summary;
   root.append(node('div', `${report.errorGroups.length} ${t('groups', 'grupos')} / ${stats.groups} ${t('signatures', 'assinaturas')} / ${stats.signals} ${t('signals', 'sinais')} / ${stats.lines} ${t('lines', 'linhas')}`, 'stats'));
-  if (baseline) root.append(node('p', `${stats.new} ${t('new', 'novos')} · ${stats.resolved} ${t('resolved signatures', 'assinaturas resolvidas')}`, 'stats'));
+  if (baseline && !sharedOnly) root.append(node('p', `${stats.new} ${t('new', 'novos')} · ${stats.resolved} ${t('resolved signatures', 'assinaturas resolvidas')}`, 'stats'));
   root.append(node('p', t('A quiet report does not prove a successful build.', 'A ausência de sinais não comprova sucesso.'), 'notice'));
 
   const outcomeLabel = outcome => t(outcome, outcome==='passed'?'passou':'falhou');
@@ -185,7 +282,7 @@ $('code-files').onchange=async()=>{const id=++code;try{
  $('code-count').textContent=`${selected.length} ${t('source/config files loaded','arquivos de código/configuração carregados')}`;if(report)run();
 }catch(e){if(id!==code)return;codeFiles={};$('code-count').textContent='';error(e);}};
 $('analyze').onclick=()=>{toolFilter=undefined;return run();};
-$('log').oninput=()=>{generation++;logs++;shared=report=undefined;setExportStatus();sources=[];$('files').value='';if(logLoadState)showLogLoadState('ready');};
+$('log').oninput=()=>{generation++;logs++;sharedOnly=false;shared=report=undefined;setExportStatus();sources=[];$('files').value='';if(logLoadState)showLogLoadState('ready');};
 function showLogLoadState(state){
   logLoadState=state;
   const loading=state==='loading';
@@ -196,7 +293,7 @@ function showLogLoadState(state){
 async function loadLogs(files){
   if(!files.length)return;
   const id=++logs;
-  generation++;shared=report=undefined;setExportStatus();sources=[];$('log').value='';showLogLoadState('loading');
+  generation++;sharedOnly=false;shared=report=undefined;setExportStatus();sources=[];$('log').value='';showLogLoadState('loading');
   try{
     if(files.some(f=>!/\.(?:log|txt)$/i.test(f.name)))throw Error(t('Choose .log or .txt files.','Escolha arquivos .log ou .txt.'));
     if(files.length>100||files.reduce((s,f)=>s+f.size+new TextEncoder().encode(f.name).length,0)>MAX_BYTES)throw Error(t('Maximum 100 files / 5 MiB total.','Máximo de 100 arquivos / 5 MiB no total.'));
@@ -221,8 +318,8 @@ dropZone.ondrop=e=>{
   $('files').value='';
   return loadLogs(files);
 };
-$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});baseline=value;if(report)run();}catch(e){if(id===policies)error(e);}};
-$('clear-baseline').onclick=()=>{policies++;baseline=undefined;$('baseline').value='';if(report)run();};
+$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});baseline=value;if(report&&!sharedOnly)run();}catch(e){if(id===policies)error(e);}};
+$('clear-baseline').onclick=()=>{policies++;baseline=undefined;$('baseline').value='';if(report&&!sharedOnly)run();};
 const sample=`Starting build (illustrative fixture)
 src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.
 src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.
@@ -234,6 +331,48 @@ AssertionError: expected 200, received 503
 Process completed with exit code 1`;
 $('sample').onclick=()=>{toolFilter=undefined;logLoadState=undefined;logs++;sources=[];$('files').value='';$('log').value=sample;return run();};
 for(const format of ['json','markdown'])$(format).onclick=e=>{const button=e?.currentTarget||$(format);if(!shared){setExportStatus('empty');button.focus();return;}const a=document.createElement('a');const url=URL.createObjectURL(new Blob([format==='json'?JSON.stringify(shared,null,2):markdown(shared)],{type:format==='json'?'application/json':'text/markdown'}));a.href=url;a.download=`cifuse-report.${format==='json'?'json':'md'}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setExportStatus(format);button.focus();};
-$('clear').onclick=()=>{logLoadState=undefined;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
+$('share').onclick=async e=>{
+  const button=e?.currentTarget||$('share');
+  if(!shared){setExportStatus('empty');button.focus();return;}
+  const id=generation;
+  try{
+    const hash=await encodeShareReport(shared);
+    if(id!==generation)return;
+    const loc=globalThis.location;
+    const base=loc?`${loc.origin??''}${loc.pathname??''}${loc.search??''}`:'';
+    const url=base?`${base}${hash}`:hash;
+    if(!globalThis.navigator?.clipboard?.writeText){setExportStatus('share-clipboard');button.focus();return;}
+    try{
+      await globalThis.navigator.clipboard.writeText(url);
+      if(id===generation)setExportStatus('share-copied');
+    }catch{
+      if(id===generation)setExportStatus('share-clipboard');
+    }
+  }catch(err){
+    if(id!==generation)return;
+    setExportStatus(err?.message==='share-too-large'||err?.message==='share-unsupported'?err.message:'share-invalid');
+  }
+  button.focus();
+};
+async function restoreFromHash(){
+  const hash=globalThis.location?.hash;
+  if(!hash||!hash.startsWith('#report='))return;
+  const id=++generation;
+  try{
+    const restored=await decodeShareReport(hash);
+    if(id!==generation)return;
+    shared=restored;report=restored;sharedOnly=true;toolFilter=undefined;
+    if(restored.lang==='pt-BR'||restored.lang==='en')lang=restored.lang;
+    setExportStatus('share-restored');
+    language();
+  }catch(err){
+    if(id!==generation)return;
+    const key=err?.message==='share-unsupported'?'share-unsupported':'share-invalid';
+    error(Error(t(shareStatusMessages[key][0],shareStatusMessages[key][1])));
+    setExportStatus(key);
+  }
+}
+$('clear').onclick=()=>{logLoadState=undefined;sharedOnly=false;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
 $('copy-command').onclick=async()=>{try{await navigator.clipboard.writeText('npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo');$('copy-command').textContent=t('Copied','Copiado');}catch{$('copy-command').textContent=t('Select the command to copy','Selecione o comando para copiar');}};
 language();
+restoreFromHash();
