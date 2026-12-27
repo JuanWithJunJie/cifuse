@@ -4,6 +4,7 @@ import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
 import {pytestReader} from './pytest.js';
 import {goReader} from './go.js';
+import {kotlinReader} from './kotlin.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -143,6 +144,7 @@ const rustError = /^(?:##\[error\]\s*)?error(?:\[E\d{4}\])?:/i;
 const compilerRule = rules.find(rule => rule.id === 'type-error');
 const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
+const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
 const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
@@ -251,12 +253,12 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
-    let readDocker=dockerReader(), dockerStream='';
+    let readDocker=dockerReader(), readKotlin=kotlinReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -287,6 +289,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
         continue;
       }
       const docker=test?undefined:dockerLine;
+      const kotlin=test||docker||go?undefined:readKotlin(line);
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -306,15 +309,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
         code=go.code;
         lint=go;
       }
+      if(kotlin){rule=kotlinRule;code=null;}
       if(test)({rule,code}=test);
-      const found=test??lint;
+      const found=test??kotlin??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=test?test.signature:docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin?signatureFor(rule.id,kotlin.detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
@@ -340,7 +344,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       item.count++;
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
-      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??line.length,1200))>5_000_000)
+      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
       const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);

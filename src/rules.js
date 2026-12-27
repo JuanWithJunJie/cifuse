@@ -12,6 +12,15 @@ export const rules = [
       'Examine as mensagens do compilador para identificar o arquivo afetado, dependências ausentes ou configurações incompatíveis do Java ou do plugin. Reproduza com as mesmas versões do Maven e do JDK usando a fase compile ou test-compile que falhou.'
     ]
   },
+  {
+    id:'kotlin-compilation',
+    match:/(?!)/,
+    title:['Gradle / Kotlin compilation failure','Falha de compilação Gradle / Kotlin'],
+    hint:[
+      'Inspect the Kotlin compiler errors (file, line, column) and the failing compileKotlin task. Reproduce locally with the same Gradle task and Kotlin/JDK versions.',
+      'Inspecione os erros do compilador Kotlin (arquivo, linha, coluna) e a tarefa compileKotlin que falhou. Reproduza localmente com a mesma tarefa Gradle e versões do Kotlin/JDK.'
+    ]
+  },
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
   {id:'test-error', match:/(?!)/, title:['Test stopped with an error','Teste interrompido por um erro'], hint:['Open the reported line and read the exception, then run the named test alone. An error during setup or teardown comes from a fixture, not from the test itself.','Abra a linha indicada e leia a exceção; depois execute o teste isoladamente. Um erro no setup ou no teardown vem de uma fixture, não do próprio teste.']},
