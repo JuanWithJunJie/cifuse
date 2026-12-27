@@ -2,6 +2,7 @@ import {errorCode, rules} from './rules.js';
 import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
+import {pytestReader} from './pytest.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -246,7 +247,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(logFile.length>4096||source.text.includes('\0')||/^PK(?:\x03\x04|\x05\x06|\x07\x08)/.test(source.text))throw Error('Expected a UTF-8 text log');
     const all=source.text.split(/\r?\n/,100001-lines); lines+=all.length;
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
-    const readLint=lintReader(all,clean);
+    const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     let readDocker=dockerReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
@@ -274,7 +275,14 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const docker=readDocker(line);
+      const dockerLine=readDocker(line), test=tests.get(i);
+      if(test?.total)continue;
+      if(test?.duplicateOf){
+        // Older baselines hold a signature for each of these lines.
+        if(rule)rememberAlias(signature(rule.id,line),test.duplicateOf.signature);
+        continue;
+      }
+      const docker=test?undefined:dockerLine;
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -284,13 +292,15 @@ export function analyze(sources, {lang='en', baseline}={}) {
         rule=lintRule;
         code=lint.code;
       }
+      if(test)({rule,code}=test);
+      const found=test??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(rust)aliases.set(signature('generic-error',line),key);
       if(docker&&formerRule)rememberAlias(signature(formerRule.id,line),key);
@@ -300,7 +310,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
         const oldLine=dropTimestamp(dropTimestamp(mask(withCodes))), previousRule=classify(oldLine).rule;
         if(previousRule)rememberAlias(signatureFor(previousRule.id,oldLine),key);
       }
-      if(lint&&formerRule)rememberAlias(signature(formerRule.id,line),key);
+      if(found&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       if(raw!==unwrapped){
         const oldLine=cleanTimestamp(raw), previousRule=classify(oldLine).rule;
         if(previousRule){
@@ -310,7 +320,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       let item=groups.get(key);
       if (!item) {
         if(groups.size>=5000)throw Error('Log exceeds 5000 signatures');
-        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:docker?docker.detail.slice(0,1200):lint?lint.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
+        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:docker?docker.detail.slice(0,1200):found?found.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
         groups.set(key,item);
       }
       item.count++;
@@ -318,7 +328,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
-      const sourcePath = docker ? undefined : lint ? lint.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
+      const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }
   }

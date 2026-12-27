@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).
+- Report each failing pytest test once, with its file, line and error, and group failures by exception type (#50).
 
 ## 0.3.0
 

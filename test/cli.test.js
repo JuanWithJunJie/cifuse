@@ -77,7 +77,7 @@ test('--redact masks addresses in every output and keeps lines, files and baseli
 test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,8);});
 for(const [stack,signatures,groups] of [
   ['node',2,[['ERR_MODULE_NOT_FOUND',2],['test-failure',1]]],
-  ['pytest',2,[['test-failure',2]]],
+  ['pytest',2,[['AssertionError',2]]],
   ['go',2,[['timeout',1],['test-failure',2]]],
   ['cargo',2,[['E0308',2],['E0425',1]]]
 ]){
