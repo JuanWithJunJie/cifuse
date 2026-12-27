@@ -4,11 +4,11 @@ import {appendSummary,boundedRead,boundedText,inputPath} from '../src/io.js';
 import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
-import {analyze,annotations,junit,markdown,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
+import {analyze,annotations,junit,markdown,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse 0.2.1 — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
-              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--summary] [--copy]
+              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
   gh run view ID --log-failed | cifuse scan -
@@ -25,6 +25,7 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --redact                    Also mask email addresses and temporary AWS key IDs in the report.
                               Leaves out test names with an address. Does not change --patch files.
                               Common tokens and keys are always masked.
+  --no-color                  Disable ANSI colors (also respects NO_COLOR and non-TTY stdout)
   --summary                   Append the Markdown report to GITHUB_STEP_SUMMARY when set
   --copy                      Copy the shared Markdown report to the local clipboard
   --repo PATH                 Read tracked source/config files for context
@@ -36,7 +37,7 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --open-pr                   Push validated repair and open PR (git/gh auth required)
 Validation executes project code. Only use trusted repositories and commands.`;
 async function main() {
-  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false;
+  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});
@@ -59,6 +60,7 @@ async function main() {
     else if(arg==='--local-details')localDetails=true;
     else if(arg==='--summary')summary=true;
     else if(arg==='--redact')redacted=true;
+    else if(arg==='--no-color')noColor=true;
     else if(arg==='--copy')copy=true;
     else if(arg==='--lang')options.lang=take();
     else if(arg==='--baseline')options.baseline=parseBaseline(await boundedRead(take()));
@@ -112,9 +114,10 @@ async function main() {
   const exported=await exportReport(report,options.baseline);
   const shared=redacted?redactReport(exported):exported;
   if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
-  const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top}) :
+  const useColor=supportsColor({noColor,isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
+  const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
-    format==='junit' ? junit(shared,{top}) : markdown(shared,{top});
+    format==='junit' ? junit(shared,{top}) : markdown(shared,{top,color:useColor});
   if(output)console.log(output);
   if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(shared.lang==='pt-BR'
     ? 'CIFuse: área de transferência indisponível; o relatório ainda está na saída padrão.'
