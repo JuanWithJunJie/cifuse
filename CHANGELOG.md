@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Group Go compiler errors, failed tests and panics with their file, line, test name and package (#49).
+
 ## 0.3.0
 
 - Add Node, pytest, Go and Cargo demo options, plus Maven diagnostics and improved Python and Node import messages.

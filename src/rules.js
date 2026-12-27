@@ -21,6 +21,25 @@ export const rules = [
   {id:'timeout', match:/TimeoutError|timed out after|exceeded.*timeout|operation timed out/i, title:['Operation timed out','Tempo limite excedido'], hint:['Inspect the operation and its readiness dependencies. Measure duration before raising the timeout; this may be a slow or unavailable service.','Inspecione a operação e seus serviços dependentes. Meça a duração antes de aumentar o timeout; o serviço pode estar lento ou indisponível.']},
   {id:'rust-panic', match:/^thread '[^']*' (?:\(\d+\) )?panicked at\b/, title:['Rust code panicked','Código Rust gerou um panic'], hint:['Open the reported location and read the panic message below it. For a test, run it alone with cargo test and its full name; set RUST_BACKTRACE=1 when the panic comes from a helper.','Abra a localização indicada e leia a mensagem do panic logo abaixo. Se for um teste, execute-o isoladamente com cargo test e o nome completo; defina RUST_BACKTRACE=1 quando o panic vier de uma função auxiliar.']},
   {id:'docker-build', match:/(?!)/, title:['Docker build failure','Falha na construção Docker'], hint:['Inspect the failing Dockerfile instruction and its log context. Verify build-context paths for COPY/ADD or reproduce the RUN command and check its exit code.','Examine a instrução do Dockerfile que falhou e o contexto do log. Verifique os caminhos do contexto de construção para COPY/ADD ou reproduza o comando RUN e verifique seu código de saída.']},
+  // The next two never match a line by themselves: go.js reads these reports, which span several lines.
+  {
+    id:'go-compilation',
+    match:/(?!)/,
+    title:['Go compilation failure','Falha de compilação Go'],
+    hint:[
+      'Fix the first error of each listed package, then run go build ./... or go vet ./... locally. A package can also fail because one that it imports does not compile.',
+      'Corrija o primeiro erro de cada pacote listado e execute go build ./... ou go vet ./... localmente. Um pacote também pode falhar porque um pacote que ele importa não compila.'
+    ]
+  },
+  {
+    id:'go-panic',
+    match:/(?!)/,
+    title:['Go code panicked','Código Go gerou um panic'],
+    hint:[
+      'Open the reported location: it is the first frame outside the Go runtime. For a test, run it alone with go test -run and its name.',
+      'Abra a localização indicada: é o primeiro frame fora do runtime do Go. Para um teste, execute-o isoladamente com go test -run e o seu nome.'
+    ]
+  },
   // Never matches a line by itself: lint.js reads these reports, which span several lines.
   {id:'lint-error', match:/(?!)/, title:['Lint rule violated','Regra de lint violada'], hint:['Open the listed files and fix the code, or run the linter locally with its fix option and review the diff. Change the rule configuration only if the team agrees that the rule does not apply.','Abra os arquivos listados e corrija o código, ou execute o linter localmente com a opção de correção e revise o diff. Altere a configuração da regra somente se a equipe concordar que ela não se aplica.']},
   {id:'generic-error', match:/(?:^|\s)(?:error|fatal):|##\[error\]|Process completed with exit code [1-9]/i, title:['Unclassified failure signal','Sinal de falha não classificado'], hint:['Inspect the surrounding log. This fallback preserves evidence but cannot identify the underlying cause.','Inspecione o contexto do log. Esta regra preserva a evidência, mas não identifica a causa.']}
