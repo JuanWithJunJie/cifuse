@@ -111,6 +111,8 @@ npm run build
 
 A interface começa em inglês e permite alternar para PT-BR. Idioma e dados ficam na memória. Use localhost ou HTTPS para Web Crypto. Criado por [Brunno](https://github.com/brunnojob), sob licença MIT. Contribuições com logs reais sem dados sensíveis são bem-vindas.
 
+Na bancada, **Copiar link** coloca o relatório sanitizado no fragmento da URL sem enviá-lo. Revise os caminhos de arquivos e outros metadados antes de compartilhar o link. Relatórios acima de 256 KiB antes da compressão ou links com fragmentos de mais de 8.192 caracteres podem ser baixados em JSON ou Markdown.
+
 ## Instalação pelo Marketplace
 
 ```yaml

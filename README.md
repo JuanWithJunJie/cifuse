@@ -88,6 +88,8 @@ CIFuse retains matches to older baseline signatures for the same wrapped log lin
 - Runs offline after loading. No backend, account, AI key or runtime dependencies.
 - Redacts common credential formats from reports, including surrounding context. This is best effort, **not a secret scanner**.
 
+In the Workbench, **Copy share link** puts the sanitized report in the URL fragment without uploading it. Review file paths and other metadata before sharing the link. Reports larger than 256 KiB before compression or links longer than 8,192 fragment characters can be shared as a JSON or Markdown download.
+
 ## What it actually does
 
 The example groups eight matching lines by code or category, then by file. Open the workbench and click **Load example**, or run `npm run demo`. The `TS2322` group shows two source files and three occurrences. Expand a result to inspect its original log context.
