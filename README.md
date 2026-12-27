@@ -57,6 +57,12 @@ Run `node bin/cifuse.js build.log --format junit > report.xml` for CI dashboards
 
 Run `node bin/cifuse.js build.log --copy` to copy the shared Markdown report to your local clipboard. It uses `pbcopy` (macOS), `clip.exe` (Windows), or `wl-copy`, `xclip`, `xsel` (Linux) when available. It never copies local log or source excerpts, even with `--local-details`. The normal stdout format and exit code do not change; an unavailable clipboard is reported on stderr. Review paths and other metadata before sharing.
 
+Use `--output reports/cifuse.json` to write the report in any `--format` to a file instead of stdout. The file is UTF-8 in every shell, including Windows PowerShell, where `>` can change the encoding. Missing directories are created, an existing file is never replaced, and a short confirmation goes to stderr. It cannot be combined with `--local-details`.
+
+```sh
+node bin/cifuse.js build.log --format json --output reports/cifuse.json
+```
+
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.
 
 Try the [GitLab CI](examples/.gitlab-ci.yml) or [CircleCI](examples/.circleci/config.yml) example in a CIFuse checkout. Both use `npx --offline --package=.` to run the local CLI on `examples/build.log` and print JSON without a registry download or API key. Replace the sample path with your own job log. In another repository, point `--package` at a local CIFuse checkout.
