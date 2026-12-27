@@ -50,17 +50,18 @@ function createElement(tag, id = '', attrs = {}) {
 }
 
 let workbenchLoadId=0;
-async function loadWorkbench() {
+async function loadWorkbench(options = {}) {
   const html = await readFile('site/index.html', 'utf8');
   const ids = [
     'language', 'log', 'files', 'log-drop-zone', 'baseline', 'clear-baseline', 'code-files',
-    'code-count', 'analyze', 'state', 'results', 'json', 'markdown', 'clear',
+    'code-count', 'analyze', 'state', 'results', 'json', 'markdown', 'share', 'clear',
     'sample', 'copy-command', 'export-status', 'sample-node', 'sample-go', 'sample-pytest', 'sample-rust', 'sample-docker',
   ];
   const elements = new Map();
   const dropHintMatch = html.match(/<span data-i18n="dropLogs">([^<]*)<\/span>/);
   const dropHint = dropHintMatch ? createElement('span', '', {'data-i18n':'dropLogs'}) : null;
   if(dropHint)dropHint.innerHTML=dropHintMatch[1];
+  const shareLabelMatch = html.match(/<button id="share" data-i18n="share">([^<]*)<\/button>/);
   const presetLabelMatch=html.match(/<[^>]+data-i18n="samplePresets"[^>]*>([^<]*)<\/[^>]+>/);
   const presetLabel=presetLabelMatch?createElement('span','',{'data-i18n':'samplePresets'}):null;
   if(presetLabel)presetLabel.innerHTML=presetLabelMatch[1];
@@ -80,7 +81,9 @@ async function loadWorkbench() {
       return null;
     },
     querySelectorAll(selector) {
-      return selector==='[data-i18n]'?[dropHint,presetLabel].filter(Boolean):[];
+      if (selector !== '[data-i18n]') return [];
+      const shareEl = elements.get('share');
+      return [dropHint, presetLabel, shareEl].filter(Boolean);
     },
     createElement(tag) {
       const el = createElement(tag);
@@ -92,6 +95,7 @@ async function loadWorkbench() {
   for (const id of ids) {
     if ((id === 'export-status' || id.startsWith('sample-')) && !html.includes('id="'+id+'"')) continue;
     const el = createElement(id === 'log' ? 'textarea' : 'div', id);
+    if (id === 'share' && shareLabelMatch) { el.dataset.i18n='share'; el.innerHTML=shareLabelMatch[1]; }
     el.ownerDocument = doc;
     elements.set(id, el);
   }
@@ -103,6 +107,15 @@ async function loadWorkbench() {
     URL: globalThis.URL,
     Blob: globalThis.Blob,
     setTimeout: globalThis.setTimeout,
+    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
+    navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
+    CompressionStream: Object.getOwnPropertyDescriptor(globalThis, 'CompressionStream'),
+    DecompressionStream: Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream'),
+  };
+  const setGlobal = (key, value) => Object.defineProperty(globalThis, key, {configurable: true, writable: true, value});
+  const restoreGlobal = (key, desc) => {
+    if (desc) Object.defineProperty(globalThis, key, desc);
+    else delete globalThis[key];
   };
   globalThis.document = doc;
   globalThis.Blob = class MockBlob {
@@ -110,6 +123,20 @@ async function loadWorkbench() {
       this.parts = parts;
       this.type = opts?.type;
       blobs.push(this);
+    }
+    stream() {
+      const parts = this.parts;
+      return new ReadableStream({
+        async start(controller) {
+          for (const part of parts) {
+            if (typeof part === 'string') controller.enqueue(new TextEncoder().encode(part));
+            else if (part instanceof Uint8Array) controller.enqueue(part);
+            else if (part instanceof ArrayBuffer) controller.enqueue(new Uint8Array(part));
+            else if (ArrayBuffer.isView(part)) controller.enqueue(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
+          }
+          controller.close();
+        },
+      });
     }
   };
   globalThis.URL = {
@@ -124,6 +151,10 @@ async function loadWorkbench() {
     revoked.push(fn);
     return 0;
   };
+  if (Object.hasOwn(options, 'location')) setGlobal('location', options.location);
+  if (Object.hasOwn(options, 'navigator')) setGlobal('navigator', options.navigator);
+  if (Object.hasOwn(options, 'CompressionStream')) setGlobal('CompressionStream', options.CompressionStream);
+  if (Object.hasOwn(options, 'DecompressionStream')) setGlobal('DecompressionStream', options.DecompressionStream);
 
   const contextUrl = pathToFileURL(resolve('src/context.js')).href;
   const engineUrl = pathToFileURL(resolve('src/engine.js')).href;
@@ -152,6 +183,10 @@ async function loadWorkbench() {
       globalThis.URL = saved.URL;
       globalThis.Blob = saved.Blob;
       globalThis.setTimeout = saved.setTimeout;
+      restoreGlobal('location', saved.location);
+      restoreGlobal('navigator', saved.navigator);
+      restoreGlobal('CompressionStream', saved.CompressionStream);
+      restoreGlobal('DecompressionStream', saved.DecompressionStream);
     },
   };
 }
@@ -493,6 +528,159 @@ test('tool filters prioritize source files over tool names elsewhere in diagnost
   await wb.elements.get('analyze').onclick();
   const bar=wb.elements.get('results').children.find(node=>node.className==='tool-filter');
   assert.deepEqual(bar.children.map(node=>node.textContent),['All (3)','Maven (1)','Go (1)','Node (1)']);
+});
+
+async function compressShareHash(value) {
+  const raw = new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
+  const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+  const b64 = Buffer.from(compressed).toString('base64').replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return `#report=v1.${b64}`;
+}
+
+test('workbench share link encodes sanitized report and restores view in EN and PT-BR', async t => {
+  const copied = [];
+  const wb = await loadWorkbench({
+    location: {origin: 'https://example.test', pathname: '/cifuse/', search: '?private=local-fake', hash: ''},
+    navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
+  });
+  t.after(() => wb.cleanup());
+
+  assert.match(wb.html, /<button id="share" data-i18n="share">Copy share link<\/button>/);
+  const shareBtn = wb.elements.get('share');
+  const statusEl = wb.elements.get('export-status');
+  const langBtn = wb.elements.get('language');
+  const resultsEl = wb.elements.get('results');
+
+  // Empty session notice in EN and PT-BR preserves focus.
+  shareBtn.focus();
+  await shareBtn.onclick({currentTarget: shareBtn});
+  assert.equal(copied.length, 0);
+  assert.equal(wb.doc.activeElement, shareBtn);
+  assert.match(statusEl.textContent, /no report/i);
+
+  langBtn.onclick();
+  assert.equal(shareBtn.innerHTML, 'Copiar link');
+  assert.match(statusEl.textContent, /nenhum relatório/i);
+
+  // Share a PT-BR report with a fake secret in raw log text; hash must carry sanitized state only.
+  wb.elements.get('log').value = [
+    "src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+    'Error: connect ECONNREFUSED 127.0.0.1:5432 TOKEN=topSecretValue',
+  ].join('\n');
+  await wb.elements.get('analyze').onclick();
+  const originalGroups = resultsEl.children.filter(n => n.className === 'error-group').length;
+  assert.ok(originalGroups > 0);
+  wb.elements.get('json').onclick();
+  const exported = JSON.parse(wb.blobs.at(-1).parts[0]);
+
+  await shareBtn.onclick({currentTarget: shareBtn});
+  assert.equal(copied.length, 1);
+  assert.ok(copied[0].startsWith('https://example.test/cifuse/#report=v1.'));
+  assert.equal(wb.doc.activeElement, shareBtn);
+  assert.match(statusEl.textContent, /link compartilhado copiado/i);
+  assert.doesNotMatch(copied[0], /topSecretValue|ECONNREFUSED/);
+
+  // Restore into a fresh workbench instance via the URL hash.
+  const hash = copied[0].slice(copied[0].indexOf('#'));
+  const restored = await loadWorkbench({
+    location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash},
+  });
+  t.after(() => restored.cleanup());
+
+  assert.equal(restored.doc.documentElement.lang, 'pt-BR');
+  assert.equal(restored.elements.get('state').textContent, 'Análise concluída');
+  assert.match(restored.elements.get('export-status').textContent, /relatório sanitizado restaurado/i);
+  assert.equal(restored.elements.get('results').children.filter(n => n.className === 'error-group').length, originalGroups);
+  assert.doesNotMatch(restored.elements.get('results').textContent, /topSecretValue/);
+
+  // Switching language on a restored report re-renders cleanly without requiring raw log input.
+  await restored.elements.get('language').onclick();
+  assert.equal(restored.doc.documentElement.lang, 'en');
+  assert.equal(restored.elements.get('state').textContent, 'Analysis complete');
+  assert.match(restored.elements.get('export-status').textContent, /restored sanitized report/i);
+  assert.equal(restored.elements.get('results').children.filter(n => n.className === 'error-group').length, originalGroups);
+
+  // Exporting restored report yields the same sanitized JSON.
+  restored.elements.get('json').onclick();
+  assert.deepEqual(JSON.parse(restored.blobs.at(-1).parts[0]), exported);
+
+  // Baseline changes must not crash, overwrite, or display undefined deltas on a restored share-only report.
+  const baselineBytes = new TextEncoder().encode(JSON.stringify(exported));
+  restored.elements.get('baseline').files = [{size: baselineBytes.length, arrayBuffer: async () => baselineBytes.buffer}];
+  await restored.elements.get('baseline').onchange();
+  assert.equal(restored.elements.get('state').textContent, 'Analysis complete');
+  await restored.elements.get('language').onclick();
+  assert.equal(restored.doc.documentElement.lang, 'pt-BR');
+  assert.equal(restored.elements.get('state').textContent, 'Análise concluída');
+  assert.doesNotMatch(restored.elements.get('results').textContent, /undefined|assinaturas resolvidas|novos/i);
+  await restored.elements.get('clear-baseline').onclick();
+  assert.equal(restored.elements.get('state').textContent, 'Análise concluída');
+});
+
+test('workbench share link enforces size limits, rejects invalid hashes, and handles unavailable APIs', async t => {
+  const copied = [];
+  const wb = await loadWorkbench({
+    location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash: ''},
+    navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
+  });
+  t.after(() => wb.cleanup());
+
+  // Build a log with enough distinct signatures that the compressed report exceeds the hash limit.
+  wb.elements.get('log').value = Array.from({length: 140}, (_, i) =>
+    `src/module-${i}-${(i * 2654435761 >>> 0).toString(36)}.ts(${i + 1},1): error TS${1000 + i}: msg`
+  ).join('\n');
+  await wb.elements.get('analyze').onclick();
+  await wb.elements.get('share').onclick();
+  assert.equal(copied.length, 0);
+  assert.match(wb.elements.get('export-status').textContent, /too large for a share link/i);
+  await wb.elements.get('language').onclick();
+  await wb.elements.get('share').onclick();
+  assert.equal(copied.length, 0);
+  assert.match(wb.elements.get('export-status').textContent, /grande demais para link compartilhado/i);
+
+  // Clipboard denial falls back cleanly.
+  const denied = await loadWorkbench({
+    location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash: ''},
+    navigator: {clipboard: {writeText: async () => { throw Error('denied'); }}},
+  });
+  t.after(() => denied.cleanup());
+  await denied.elements.get('sample').onclick();
+  await denied.elements.get('share').onclick();
+  assert.match(denied.elements.get('export-status').textContent, /could not copy the share link/i);
+
+  // Missing CompressionStream reports localized unsupported status.
+  const noCompress = await loadWorkbench({
+    location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash: ''},
+    CompressionStream: undefined,
+  });
+  await noCompress.elements.get('sample').onclick();
+  await noCompress.elements.get('share').onclick();
+  assert.match(noCompress.elements.get('export-status').textContent, /CompressionStream/i);
+  noCompress.cleanup();
+
+  // Invalid, oversized, wrong-version, prototype-polluting, and malformed hashes are rejected.
+  const badHashes = [
+    '#report=v2.abc',
+    '#report=v1.' + 'A'.repeat(8200),
+    '#report=v1.!!!',
+    await compressShareHash('{"__proto__":{"polluted":true},"schemaVersion":1,"summary":{"groups":0,"signals":0,"lines":0},"findings":[],"errorGroups":[]}'),
+    await compressShareHash({
+      schemaVersion: 1,
+      summary: {groups: 1, signals: 1, lines: 1},
+      findings: [{signature: 's', title: 't', hint: 'h', evidence: 'e', count: 1, locations: []}],
+      errorGroups: [{title: 'g', count: 1, files: [{path: 'a.log', kind: 'log', count: 1, findings: [{signature: 's', count: 1, locationIndexes: []}]}]}],
+    }),
+  ];
+  for (const hash of badHashes) {
+    const bad = await loadWorkbench({
+      location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash},
+    });
+    assert.equal(bad.elements.get('state').textContent, 'Input error', `expected error for ${hash.slice(0, 30)}`);
+    assert.match(bad.elements.get('export-status').textContent, /invalid or oversized/i);
+    assert.equal(({}).polluted, undefined);
+    bad.cleanup();
+  }
 });
 
 test('five sample preset buttons analyze immediately without a log file and retain localized controls',async t=>{
