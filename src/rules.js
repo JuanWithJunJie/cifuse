@@ -12,6 +12,15 @@ export const rules = [
       'Examine as mensagens do compilador para identificar o arquivo afetado, dependências ausentes ou configurações incompatíveis do Java ou do plugin. Reproduza com as mesmas versões do Maven e do JDK usando a fase compile ou test-compile que falhou.'
     ]
   },
+  {
+    id:'kotlin-compilation',
+    match:/(?!)/,
+    title:['Gradle / Kotlin compilation failure','Falha de compilação Gradle / Kotlin'],
+    hint:[
+      'Inspect the Kotlin compiler errors (file, line, column) and the failing compileKotlin task. Reproduce locally with the same Gradle task and Kotlin/JDK versions.',
+      'Inspecione os erros do compilador Kotlin (arquivo, linha, coluna) e a tarefa compileKotlin que falhou. Reproduza localmente com a mesma tarefa Gradle e versões do Kotlin/JDK.'
+    ]
+  },
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   {id:'permission-denied', match:/EACCES|Permission denied|Resource not accessible by integration/i, title:['Access was denied','Acesso negado'], hint:['Check the file ownership or the token permission required by this operation. Grant only the scope the operation needs.','Verifique o proprietário do arquivo ou a permissão necessária para a operação. Conceda apenas o escopo necessário.']},
   {id:'network-failure', match:/ECONNREFUSED|ECONNRESET|\bENOTFOUND\b|EAI_AGAIN|ETIMEDOUT|Could not resolve host/i, title:['Network or name resolution failure','Falha de rede ou DNS'], hint:['Check service readiness, hostnames and runner connectivity. Retry only after checking whether the operation is safe to repeat.','Verifique disponibilidade do serviço, nomes de host e conectividade do runner. Repita somente se a operação puder ser repetida com segurança.']},
