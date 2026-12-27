@@ -290,6 +290,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       const docker=test?undefined:dockerLine;
       const kotlin=test||docker||go?undefined:readKotlin(line);
+      if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 

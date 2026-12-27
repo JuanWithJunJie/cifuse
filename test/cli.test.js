@@ -426,7 +426,7 @@ test('--no-color, NO_COLOR, and non-TTY disable ANSI escape codes in CLI output'
 test('--output writes each format to a new file and only a confirmation to stderr',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'cifuse-output-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  for(const format of ['json','markdown','github','junit']){
+  for(const format of ['json','markdown','github','junit','sarif']){
     const path=join(dir,'missing','parents',format);
     const result=cli('--demo','--format',format,'--output',path);
     assert.equal(result.status,0,result.stderr);

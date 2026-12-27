@@ -21,9 +21,9 @@ test('groups Gradle compileKotlin FAILED tasks and e: file:/// errors with locat
   assert.equal(findings.some(f => /:app:test FAILED/.test(f.evidence)), false);
   const paths = group.files.filter(f => f.kind === 'source').map(f => f.path).sort();
   assert.deepEqual(paths, [
-    'workspace/app/src/main/kotlin/Main.kt',
-    'workspace/app/src/main/kotlin/Service.kt',
-    'workspace/worker/src/test/kotlin/WorkerTest.kt'
+    '/workspace/app/src/main/kotlin/Main.kt',
+    '/workspace/app/src/main/kotlin/Service.kt',
+    '/workspace/worker/src/test/kotlin/WorkerTest.kt'
   ]);
 });
 
@@ -60,7 +60,7 @@ test('supports legacy (line, col) format, Windows file URLs, GitHub columns, and
   const group = report.errorGroups.find(g => g.rule === 'kotlin-compilation');
   assert.deepEqual(
     group.files.filter(f => f.kind === 'source').map(f => f.path).sort(),
-    ['C:/repo/app/Main.kt', 'repo/core/Util.kt']
+    ['/repo/core/Util.kt', 'C:/repo/app/Main.kt']
   );
 });
 
