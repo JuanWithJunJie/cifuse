@@ -47,6 +47,8 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 Use `node bin/cifuse.js build.log --format junit > report.xml` para painéis de CI. O relatório gera um caso de teste com falha por grupo exibido, com contagens de ocorrências e a primeira localização no log de cada arquivo, sem trechos brutos. A ausência de sinais gera zero casos de teste e não comprova sucesso da compilação.
 
+Use `node bin/cifuse.js build.log --format sarif > report.sarif` para editores e o code scanning do GitHub. O relatório segue o SARIF 2.1.0, com um resultado por grupo de erro exibido e arquivo. Cada resultado aponta para a primeira linha que o log indica no arquivo de código e lista as demais como localizações relacionadas. Quando o log não indica um arquivo de código, aponta para a linha do log. Os trechos brutos são omitidos.
+
 Use `node bin/cifuse.js build.log --copy` para copiar o relatório Markdown compartilhável para a área de transferência local. Usa `pbcopy` (macOS), `clip.exe` (Windows) ou `wl-copy`, `xclip`, `xsel` (Linux) quando disponíveis. Nunca copia trechos locais de logs ou código, mesmo com `--local-details`. O formato da saída padrão e o código de saída não mudam; a indisponibilidade da área de transferência é informada na saída de erro. Revise os caminhos e demais metadados antes de compartilhar.
 
 Com `--repo`, o CIFuse inclui o arquivo e a linha quando consegue verificar o local no código. Os diagnósticos sem verificação ainda aparecem como anotações do job.

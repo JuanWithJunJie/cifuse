@@ -55,6 +55,8 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 Run `node bin/cifuse.js build.log --format junit > report.xml` for CI dashboards. This produces one failing testcase per displayed error group, with occurrence counts and the first log location for each file, without raw excerpts. No findings produce zero testcases, not proof of a successful build.
 
+Run `node bin/cifuse.js build.log --format sarif > report.sarif` for editors and GitHub code scanning. This produces SARIF 2.1.0 with one result per displayed error group and file. A result points to the first line that the log names in a source file and lists the others as related locations. When the log names no source file, it points to the log line. Raw excerpts are omitted.
+
 Run `node bin/cifuse.js build.log --copy` to copy the shared Markdown report to your local clipboard. It uses `pbcopy` (macOS), `clip.exe` (Windows), or `wl-copy`, `xclip`, `xsel` (Linux) when available. It never copies local log or source excerpts, even with `--local-details`. The normal stdout format and exit code do not change; an unavailable clipboard is reported on stderr. Review paths and other metadata before sharing.
 
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.

@@ -5,10 +5,10 @@ import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
 import packageMetadata from '../package.json' with {type:'json'};
-import {analyze,annotations,junit,markdown,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
+import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
-Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
+Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
@@ -22,6 +22,7 @@ Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 s
 Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the rule title only.
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
+  --format sarif              Print SARIF 2.1.0 with one result per error group and file
   --top N                     Show only the top N highest-count failure groups
   --redact                    Also mask email addresses and temporary AWS key IDs in the report.
                               Leaves out test names with an address. Does not change --patch files.
@@ -77,7 +78,7 @@ async function main() {
   }
   if(localDetails && (format || !process.stdout.isTTY || process.env.CI || process.env.GITHUB_ACTIONS))
     throw Error('--local-details requires a local interactive terminal without --format or CI');
-  if(format && !['json','markdown','github','junit'].includes(format))throw Error('Format must be json, markdown, github or junit');
+  if(format && !['json','markdown','github','junit','sarif'].includes(format))throw Error('Format must be json, markdown, github, junit or sarif');
   if(top!==undefined){
     if(!/^[1-9]\d*$/.test(top)||!Number.isSafeInteger(Number(top)))throw Error('--top must be a positive integer');
     top=Number(top);
@@ -118,7 +119,8 @@ async function main() {
   const useColor=supportsColor({noColor,isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
   const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
-    format==='junit' ? junit(shared,{top}) : markdown(shared,{top,color:useColor});
+    format==='junit' ? junit(shared,{top}) :
+    format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) : markdown(shared,{top,color:useColor});
   if(output)console.log(output);
   if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(shared.lang==='pt-BR'
     ? 'CIFuse: área de transferência indisponível; o relatório ainda está na saída padrão.'

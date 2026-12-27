@@ -436,6 +436,57 @@ export function junit(report, {top} = {}) {
 }
 
 // One GitHub workflow command per error group and file.
+// Relative paths stay relative to the checkout; absolute ones become file URIs.
+function fileUri(path) {
+  const parts = redact(path).toWellFormed().replaceAll('\\', '/').split('/').map(encodeURIComponent);
+  if (/^[a-z]:[\\/]/i.test(path)) return 'file:///' + [path.slice(0, 2), ...parts.slice(1)].join('/');
+  return (path.startsWith('/') ? 'file://' : '') + parts.join('/');
+}
+/** SARIF 2.1.0 with one result per error group and file. */
+export function sarif(report, {top} = {}) {
+  const pt = report.lang === 'pt-BR';
+  const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
+  const {groups, hidden} = limitGroups(report.errorGroups, top);
+  const rules = new Map(), results = [];
+  const place = (path, line) => ({physicalLocation: {
+    artifactLocation: {uri: fileUri(path)}, ...(line > 0 ? {region: {startLine: line}} : {})
+  }});
+  for (const group of groups) {
+    for (const file of group.files) {
+      const entry = file.findings[0], {hint, title} = findings.get(entry.signature);
+      if (!rules.has(group.rule)) rules.set(group.rule, {id: group.rule, shortDescription: {text: title}, help: {text: hint}});
+      const log = entry.firstLocation;
+      // The log can name several lines of one file. The first is the place of the result.
+      const lines = file.kind === 'log' ? [log.line] : [...new Set(file.findings.flatMap(({signature}) =>
+        (findings.get(signature).codeLocations ?? []).filter(location => location.path === file.path).map(location => location.line)
+      ))].sort((a, b) => a - b);
+      const related = lines.slice(1).map(line => place(file.path, line));
+      if (file.kind === 'source') related.push({...place(log.file, log.line), message: {text: pt ? 'Primeira ocorrência no log' : 'First seen in the log'}});
+      results.push({
+        ruleId: group.rule,
+        ruleIndex: [...rules.keys()].indexOf(group.rule),
+        level: 'error',
+        message: {text: redact(`${group.code ? group.code + ' · ' : ''}${group.title} (×${file.count}). ${hint}`)},
+        locations: [place(file.path, lines[0])],
+        ...(related.length ? {relatedLocations: related} : {}),
+        partialFingerprints: {'cifuseSignature/v1': entry.signature}
+      });
+    }
+  }
+  return {
+    $schema: 'https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: {driver: {name: 'CIFuse', informationUri: 'https://github.com/brunnojob/cifuse', rules: [...rules.values()]}},
+      language: report.lang,
+      invocations: [{
+        executionSuccessful: true,
+        ...(hidden ? {toolExecutionNotifications: [{level: 'note', message: {text: hiddenNotice(hidden, pt)}}]} : {})
+      }],
+      results
+    }]
+  };
+}
 export function annotations(report, {top} = {}) {
   const pt = report.lang === 'pt-BR';
   const findings = new Map(report.findings.map(finding => [finding.signature, finding]));

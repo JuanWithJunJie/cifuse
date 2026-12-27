@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).
+
 ## 0.3.0
 
 - Add Node, pytest, Go and Cargo demo options, plus Maven diagnostics and improved Python and Node import messages.
