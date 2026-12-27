@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {analyze,annotations,junit,markdown} from '../src/engine.js';
+import {analyze,annotations,junit,markdown,supportsColor} from '../src/engine.js';
 const cli=(...args)=>spawnSync(process.execPath,['bin/cifuse.js',...args],{encoding:'utf8'});
 test('local TTY distinguishes TS2322 messages at one position while exports stay private',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'cifuse-local-'));
@@ -359,4 +359,67 @@ test('--top caps grouped output by highest impact across Markdown, local text an
   }
   assert.throws(()=>markdown({lang:'en',summary:{groups:0,signals:0,lines:0},findings:[],errorGroups:[]},{top:0}),RangeError);
   assert.throws(()=>annotations({lang:'en',findings:[],errorGroups:[]},{top:1.5}),RangeError);
+});
+
+test('supportsColor checks TTY, --no-color, NO_COLOR, TERM, and explicit format',()=>{
+  assert.equal(supportsColor({isTTY:true,env:{}}),true);
+  assert.equal(supportsColor({isTTY:false,env:{}}),false);
+  assert.equal(supportsColor({isTTY:true,noColor:true,env:{}}),false);
+  assert.equal(supportsColor({isTTY:true,env:{NO_COLOR:'1'}}),false);
+  assert.equal(supportsColor({isTTY:true,env:{NO_COLOR:'0'}}),false);
+  assert.equal(supportsColor({isTTY:true,env:{NO_COLOR:''}}),true);
+  assert.equal(supportsColor({isTTY:true,env:{TERM:'dumb'}}),false);
+  for(const format of ['markdown','json','github','junit'])
+    assert.equal(supportsColor({isTTY:true,env:{},format}),false);
+  assert.equal(supportsColor(),false);
+});
+
+test('--no-color, NO_COLOR, and non-TTY disable ANSI escape codes in CLI output',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-color-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const summary=join(dir,'summary.md');
+  const baseEnv={...process.env};
+  delete baseEnv.NO_COLOR;
+  delete baseEnv.CI;
+  delete baseEnv.GITHUB_ACTIONS;
+  delete baseEnv.TERM;
+  const tty=(args,extra={})=>spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent("Object.defineProperty(process.stdout,'isTTY',{value:true})"),
+    'bin/cifuse.js','--demo',...args
+  ],{env:{...baseEnv,...extra},encoding:'utf8'});
+  const ansi=/\x1b\[[0-9;]*m/;
+
+  // Interactive TTY without opt-out emits ANSI styling.
+  const coloredDefault=tty([]);
+  assert.equal(coloredDefault.status,0,coloredDefault.stderr);
+  assert.match(coloredDefault.stdout,ansi);
+
+  const coloredLocal=tty(['--local-details','--summary'],{GITHUB_STEP_SUMMARY:summary});
+  assert.equal(coloredLocal.status,0,coloredLocal.stderr);
+  assert.match(coloredLocal.stdout,ansi);
+  // Summary file always stays plain Markdown without ANSI codes.
+  assert.doesNotMatch(await readFile(summary,'utf8'),/\x1b\[/);
+
+  // Empty NO_COLOR does not disable colors per no-color.org.
+  const emptyNoColor=tty([],{NO_COLOR:''});
+  assert.equal(emptyNoColor.status,0,emptyNoColor.stderr);
+  assert.match(emptyNoColor.stdout,ansi);
+
+  // --no-color, non-empty NO_COLOR, TERM=dumb, non-TTY, and explicit formats emit plain output.
+  for(const result of [
+    cli('--demo'),
+    tty(['--no-color']),
+    tty(['--local-details','--no-color']),
+    tty(['--no-color','--lang','pt-BR']),
+    tty([],{NO_COLOR:'1'}),
+    tty(['--local-details'],{NO_COLOR:'0'}),
+    tty([],{TERM:'dumb'}),
+    tty(['--format','markdown']),
+    tty(['--format','json']),
+    tty(['--format','github']),
+    tty(['--format','junit'])
+  ]){
+    assert.equal(result.status,0,result.stderr);
+    assert.doesNotMatch(result.stdout,/\x1b\[/);
+  }
 });

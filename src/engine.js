@@ -342,7 +342,15 @@ export function analyze(sources, {lang='en', baseline}={}) {
 }
 const escapeMd = s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/([\\`*_{}\[\]()#+!|])/g,'\\$1').replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,' ').replace(/[@~]/g,c=>'&#'+c.charCodeAt(0)+';');
 const terminalText = text => text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
-function appendEvidence(rows, finding, locations, pt, sourcePath, details) {
+const paint = (enabled, code, text) => enabled ? `\x1b[${code}m${text}\x1b[0m` : text;
+/** Enable ANSI colors only for interactive terminal output unless opted out via --no-color, NO_COLOR, or TERM=dumb. */
+export function supportsColor({noColor = false, isTTY = false, env = {}, format} = {}) {
+  if (noColor || format || !isTTY) return false;
+  if (env.NO_COLOR) return false;
+  if (env.TERM === 'dumb') return false;
+  return true;
+}
+function appendEvidence(rows, finding, locations, pt, sourcePath, details, color = false) {
   rows.push(escapeMd(finding.title), '', escapeMd(finding.hint), '');
   if (details) {
     const first = locations[0];
@@ -354,7 +362,8 @@ function appendEvidence(rows, finding, locations, pt, sourcePath, details) {
     rows.push('');
   }
   if (finding.diagnosis?.rootCause) {
-    rows.push(`**${pt ? 'Causa provável' : 'Likely cause'}** · ${escapeMd(finding.diagnosis.rootCause.explanation)}`, '');
+    const label = paint(color, '1;33', `**${pt ? 'Causa provável' : 'Likely cause'}**`);
+    rows.push(`${label} · ${escapeMd(finding.diagnosis.rootCause.explanation)}`, '');
   }
   for (const location of finding.codeLocations || []) {
     if (sourcePath && sourcePath !== location.path) continue;
@@ -452,11 +461,11 @@ export function terminalReport(local, shared, options) {
   return renderReport({...local, findings, summary: shared.summary, testChanges:shared.testChanges}, true, options);
 }
 
-function renderReport(report, details, {top} = {}) {
+function renderReport(report, details, {top, color = false} = {}) {
   const pt = report.lang === 'pt-BR';
   const groupCount = report.errorGroups?.length ?? report.summary.groups;
   const rows = [
-    `# CIFuse — ${pt ? 'relatório de falhas' : 'failure report'}`,
+    paint(color, '1;36', `# CIFuse — ${pt ? 'relatório de falhas' : 'failure report'}`),
     '',
     `${groupCount} ${pt ? 'grupos' : 'groups'} · ${report.summary.groups} ${pt ? 'assinaturas' : 'signatures'} · ${report.summary.signals} ${pt ? 'sinais' : 'signals'} · ${report.summary.lines} ${pt ? 'linhas' : 'lines'}`,
     '',
@@ -497,7 +506,7 @@ function renderReport(report, details, {top} = {}) {
     const {groups, hidden} = limitGroups(report.findings, top);
     for (const finding of groups) {
       rows.push(`## ${escapeMd(finding.title)} (${finding.count})`, '');
-      appendEvidence(rows, finding, finding.locations, pt, undefined, details);
+      appendEvidence(rows, finding, finding.locations, pt, undefined, details, color);
     }
     if (hidden) rows.push(hiddenNotice(hidden, pt), '');
     return rows.join('\n');
@@ -517,10 +526,10 @@ function renderReport(report, details, {top} = {}) {
           new: pt ? 'novo' : 'new',
           existing: pt ? 'existente' : 'existing'
         }[finding.status];
-        rows.push(`**×${entry.count}**${status ? ' · ' + status : ''}`, '');
+        rows.push(`${paint(color, '1;31', `**×${entry.count}**`)}${status ? ' · ' + status : ''}`, '');
         const retained = entry.locationIndexes.map(index => finding.locations[index]);
         const locations = retained.length ? retained : [entry.firstLocation];
-        appendEvidence(rows, finding, locations, pt, file.kind === 'source' ? file.path : undefined, details);
+        appendEvidence(rows, finding, locations, pt, file.kind === 'source' ? file.path : undefined, details, color);
       }
     }
   }
