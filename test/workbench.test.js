@@ -427,3 +427,66 @@ test('clearing or loading the example supersedes pending drop and its loading no
     assert.notEqual(nextState,'Loading logs');
   }
 });
+
+test('tool chips filter a mixed log, keep counts and follow the language', async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const results=wb.elements.get('results');
+  const bar=()=>results.children.find(n=>n.className==='tool-filter');
+  const labels=()=>bar().children.map(n=>n.textContent);
+  const pressed=()=>bar().children.filter(n=>n.getAttribute('aria-pressed')==='true').map(n=>n.textContent);
+  const visible=()=>results.children.filter(n=>n.className==='error-group'&&!n.hidden)
+    .flatMap(group=>group.children.filter(n=>n.className==='file-group'&&!n.hidden)
+      .map(file=>`${file.children[0].children.map(n=>n.textContent).join(' ')} of ${group.children[0].children[1].textContent}`));
+  wb.elements.get('log').value=[
+    "src/api.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "src/api.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+    'FAILED tests/test_cart.py::test_quantity - assert 3 == 2',
+    'FAIL tests/auth.test.ts',
+    'error[E0308]: mismatched types',
+    ' --> src/main.rs:4:5',
+    '[ERROR] COMPILATION ERROR :',
+    'main.go:7:2: error: undefined name',
+    'Error: connect ECONNREFUSED 127.0.0.1:5432',
+  ].join('\n');
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(labels(),['All (8)','Maven (1)','Cargo (1)','Python (1)','Go (1)','Node (3)','Other (1)']);
+  assert.deepEqual(pressed(),['All (8)']);
+  assert.equal(bar().getAttribute('role'),'group');
+  assert.ok(bar().children.every(n=>n.tagName==='BUTTON'));
+  const all=visible();
+
+  // The failed tests of both tools share a group, so its count follows the filter.
+  bar().children.find(n=>n.textContent==='Node (3)').onclick();
+  assert.deepEqual(pressed(),['Node (3)']);
+  assert.deepEqual(visible(),['Source file: src/api.ts ×2 of ×2','Source file: tests/auth.test.ts ×1 of ×1']);
+  await wb.elements.get('language').onclick();
+  assert.deepEqual(pressed(),['Node (3)']);
+  assert.equal(labels()[0],'Todas (8)');
+  assert.equal(labels().at(-1),'Outras (1)');
+  assert.equal(bar().getAttribute('aria-label'),'Filtrar por ferramenta');
+  await wb.elements.get('language').onclick();
+  bar().children[0].onclick();
+  assert.deepEqual(visible(),all);
+
+  // A new analysis starts unfiltered, and one tool needs no chips.
+  bar().children[1].onclick();
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(pressed(),['All (8)']);
+  wb.elements.get('log').value='FAIL tests/auth.test.ts';
+  await wb.elements.get('analyze').onclick();
+  assert.equal(bar(),undefined);
+});
+
+test('tool filters prioritize source files over tool names elsewhere in diagnostics', async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  wb.elements.get('log').value=[
+    'src/maven/task.ts(1,2): error TS2322: Expected the Maven setting to be a string',
+    'tasks/node/health.go:7:2: error: undefined name',
+    '[ERROR] COMPILATION ERROR :',
+  ].join('\n');
+  await wb.elements.get('analyze').onclick();
+  const bar=wb.elements.get('results').children.find(node=>node.className==='tool-filter');
+  assert.deepEqual(bar.children.map(node=>node.textContent),['All (3)','Maven (1)','Go (1)','Node (1)']);
+});

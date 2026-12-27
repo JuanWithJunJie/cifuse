@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Filter the workbench report by tool (Node, Python, Go, Cargo, Maven) when a log mixes several (#31).
 - Add `--redact` to mask email addresses and temporary AWS key IDs in CLI output (#29).
 - Add `--format github` annotations and `--summary` for the job summary (#14).
 - Group Clippy errors by lint and report Rust panics with their message and source file (#25).
