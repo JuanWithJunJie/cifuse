@@ -49,7 +49,6 @@ function createElement(tag, id = '', attrs = {}) {
   return el;
 }
 
-const realSetTimeout = globalThis.setTimeout;
 let workbenchLoadId=0;
 async function loadWorkbench(options = {}) {
   const html = await readFile('site/index.html', 'utf8');
@@ -166,7 +165,6 @@ async function loadWorkbench(options = {}) {
 
   try {
     await import(moduleUrl);
-    if (options.awaitRestore) await new Promise(resolve => realSetTimeout(resolve, 30));
   } finally {
     // Keep globals restored via returned cleanup helper.
   }
@@ -587,7 +585,6 @@ test('workbench share link encodes sanitized report and restores view in EN and 
   const hash = copied[0].slice(copied[0].indexOf('#'));
   const restored = await loadWorkbench({
     location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash},
-    awaitRestore: true,
   });
   t.after(() => restored.cleanup());
 
@@ -678,7 +675,6 @@ test('workbench share link enforces size limits, rejects invalid hashes, and han
   for (const hash of badHashes) {
     const bad = await loadWorkbench({
       location: {origin: 'https://example.test', pathname: '/cifuse/', search: '', hash},
-      awaitRestore: true,
     });
     assert.equal(bad.elements.get('state').textContent, 'Input error', `expected error for ${hash.slice(0, 30)}`);
     assert.match(bad.elements.get('export-status').textContent, /invalid or oversized/i);
