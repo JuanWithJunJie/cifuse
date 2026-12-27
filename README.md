@@ -70,6 +70,7 @@ gh run view <run-id> --log-failed | node bin/cifuse.js scan -
 CIFuse retains matches to older baseline signatures for the same wrapped log lines. If a job or step was renamed, regenerate a pre-normalization baseline from the previous run’s log for an accurate comparison.
 
 - Groups repeated diagnostics with separate log and verified code locations.
+- Recognizes failed Docker BuildKit and legacy RUN/COPY/ADD steps; explicit exit codes are grouped, and the instruction and command remain in local evidence (use `--local-details`). Layer progress does not imply failure.
 - Inspects relative imports, dependency declarations and project setup context.
 - Reproduces supported failures, generates a repair patch and checks tests before/after.
 - Optionally imports failed GitHub jobs, updates a PR report or opens a validated repair PR.

@@ -62,6 +62,7 @@ gh run view <run-id> --log-failed | node bin/cifuse.js scan - --lang pt-BR
 O CIFuse mantém as correspondências com assinaturas anteriores para as mesmas linhas de log com prefixo. Se um job ou uma etapa mudou de nome, gere uma nova referência usando o log da execução anterior para fazer uma comparação precisa.
 
 - Agrupa diagnósticos por código ou categoria e depois por arquivo. A contagem inclui todas as ocorrências.
+- Reconhece falhas RUN/COPY/ADD de Docker BuildKit e do construtor legado; códigos de saída explícitos são agrupados. A instrução e o comando ficam na evidência local (use `--local-details`). O progresso das camadas não indica falha.
 - Reconhece 12 famílias de padrões de compilação, dependências, testes e infraestrutura.
 - Compara assinaturas novas, existentes e resolvidas entre relatórios.
 - Exporta JSON, Markdown e XML JUnit, com interface e relatórios em inglês ou PT-BR.
