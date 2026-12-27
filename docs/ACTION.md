@@ -32,7 +32,7 @@ jobs:
       - name: Explain CI evidence
         id: cifuse
         if: ${{ !cancelled() && hashFiles('build.log') != '' }}
-        uses: brunnojob/cifuse@6a38b949f2607b472327631c15b685dff4a6b7e3 # v0.2.1
+        uses: brunnojob/cifuse@236504a8d57bf3779bd80f864c7d9a11507796f9 # reviewed Action commit for v0.3.0
         with:
           log: build.log
           repo: .
@@ -47,7 +47,7 @@ jobs:
 
 CIFuse's success does not override a failed test step. `pipefail` preserves the original test failure. For pull-request source links, `github.sha` corresponds to the checked-out merge commit above; when explicitly checking out `pull_request.head.sha`, pass that SHA instead.
 
-The example pins v0.2.1. Replace it with the reviewed commit containing these changes before relying on the new controls. The composite Action sets Node.js 22 through `actions/setup-node`; source/test steps run before it in this example. No package installation is required by CIFuse itself. Supported runners: GitHub-hosted Linux, macOS and Windows, with Bash and Git available.
+The composite Action sets Node.js 22 through `actions/setup-node`; source/test steps run before it in this example. No package installation is required by CIFuse itself. Supported runners: GitHub-hosted Linux, macOS and Windows, with Bash and Git available.
 
 ## Inputs
 
