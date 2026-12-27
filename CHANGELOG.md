@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Report each failing pytest test once, with its file, line and error, and group failures by exception type (#50).
+
 ## 0.3.0
 
 - Add Node, pytest, Go and Cargo demo options, plus Maven diagnostics and improved Python and Node import messages.
