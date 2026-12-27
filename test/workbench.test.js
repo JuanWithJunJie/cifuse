@@ -477,3 +477,16 @@ test('tool chips filter a mixed log, keep counts and follow the language', async
   await wb.elements.get('analyze').onclick();
   assert.equal(bar(),undefined);
 });
+
+test('tool filters prioritize source files over tool names elsewhere in diagnostics', async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  wb.elements.get('log').value=[
+    'src/maven/task.ts(1,2): error TS2322: Expected the Maven setting to be a string',
+    'tasks/node/health.go:7:2: error: undefined name',
+    '[ERROR] COMPILATION ERROR :',
+  ].join('\n');
+  await wb.elements.get('analyze').onclick();
+  const bar=wb.elements.get('results').children.find(node=>node.className==='tool-filter');
+  assert.deepEqual(bar.children.map(node=>node.textContent),['All (3)','Maven (1)','Go (1)','Node (1)']);
+});

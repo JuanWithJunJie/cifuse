@@ -116,17 +116,18 @@ function render() {
   if (!stats.signals) root.append(node('p', t('No known failure patterns found. Inspect the original log for unsupported errors.', 'Nenhum padrão conhecido encontrado. Inspecione o log original para erros não suportados.')));
 }
 
-// Known tools in display order. A finding gets the first tool that its evidence or source file matches.
+// Known tools in display order. Prefer a reported source path to incidental words in the diagnostic.
 const tools = [
-  ['Maven', /\bmaven\b|\.java\b|^\[ERROR\] (?:COMPILATION|Failed to)/i],
-  ['Cargo', /\berror\[E\d{4}\]|\.rs\b|\bcargo\b|^thread '.*' (?:\(\d+\) )?panicked at/i],
-  ['Python', /\.py\b|\b(?:mypy|pyright|pytest|pip)\b|ModuleNotFoundError|No module named|ResolutionImpossible/i],
-  ['Go', /\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
-  ['Node', /\bTS\d{4,5}\b|\b(?:npm|pnpm|yarn|node)\b|ERESOLVE|ERR_[A-Z]|\.[cm]?[jt]sx?\b|Cannot find (?:module|package)|JavaScript heap/i],
+  ['Maven', /\.java$/i, /\bmaven\b|\.java\b|^\[ERROR\] (?:COMPILATION|Failed to)/i],
+  ['Cargo', /\.rs$/i, /\berror\[E\d{4}\]|\.rs\b|\bcargo\b|^thread '.*' (?:\(\d+\) )?panicked at/i],
+  ['Python', /\.py$/i, /\.py\b|\b(?:mypy|pyright|pytest|pip)\b|ModuleNotFoundError|No module named|ResolutionImpossible/i],
+  ['Go', /(?:\.go|(?:^|\/)go\.(?:mod|sum))$/i, /\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
+  ['Node', /\.[cm]?[jt]sx?$/i, /\bTS\d{4,5}\b|\b(?:npm|pnpm|yarn|node)\b|ERESOLVE|ERR_[A-Z]|\.[cm]?[jt]sx?\b|Cannot find (?:module|package)|JavaScript heap/i],
 ];
 const toolOf = (finding, file) => {
-  const text = file.kind === 'source' ? `${finding.evidence}\n${file.path}` : finding.evidence;
-  return tools.find(([, match]) => match.test(text))?.[0] ?? 'other';
+  if (finding.rule === 'maven-compilation') return 'Maven';
+  const source = file.kind === 'source' && tools.find(([, path]) => path.test(file.path));
+  return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
 };
 
 // Shows only the findings of one tool. Hiding keeps focus and open sections as they are.
