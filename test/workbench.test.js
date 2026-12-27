@@ -55,12 +55,15 @@ async function loadWorkbench() {
   const ids = [
     'language', 'log', 'files', 'log-drop-zone', 'baseline', 'clear-baseline', 'code-files',
     'code-count', 'analyze', 'state', 'results', 'json', 'markdown', 'clear',
-    'sample', 'copy-command', 'export-status',
+    'sample', 'copy-command', 'export-status', 'sample-node', 'sample-go', 'sample-pytest', 'sample-rust', 'sample-docker',
   ];
   const elements = new Map();
   const dropHintMatch = html.match(/<span data-i18n="dropLogs">([^<]*)<\/span>/);
   const dropHint = dropHintMatch ? createElement('span', '', {'data-i18n':'dropLogs'}) : null;
   if(dropHint)dropHint.innerHTML=dropHintMatch[1];
+  const presetLabelMatch=html.match(/<[^>]+data-i18n="samplePresets"[^>]*>([^<]*)<\/[^>]+>/);
+  const presetLabel=presetLabelMatch?createElement('span','',{'data-i18n':'samplePresets'}):null;
+  if(presetLabel)presetLabel.innerHTML=presetLabelMatch[1];
   const downloads = [];
   const blobs = [];
   const revoked = [];
@@ -77,7 +80,7 @@ async function loadWorkbench() {
       return null;
     },
     querySelectorAll(selector) {
-      return selector==='[data-i18n]'&&dropHint?[dropHint]:[];
+      return selector==='[data-i18n]'?[dropHint,presetLabel].filter(Boolean):[];
     },
     createElement(tag) {
       const el = createElement(tag);
@@ -87,7 +90,7 @@ async function loadWorkbench() {
   };
 
   for (const id of ids) {
-    if (id === 'export-status' && !html.includes('id="export-status"')) continue;
+    if ((id === 'export-status' || id.startsWith('sample-')) && !html.includes('id="'+id+'"')) continue;
     const el = createElement(id === 'log' ? 'textarea' : 'div', id);
     el.ownerDocument = doc;
     elements.set(id, el);
@@ -138,6 +141,7 @@ async function loadWorkbench() {
   return {
     html,
     dropHint,
+    presetLabel,
     doc,
     exportsEl,
     elements,
@@ -489,4 +493,163 @@ test('tool filters prioritize source files over tool names elsewhere in diagnost
   await wb.elements.get('analyze').onclick();
   const bar=wb.elements.get('results').children.find(node=>node.className==='tool-filter');
   assert.deepEqual(bar.children.map(node=>node.textContent),['All (3)','Maven (1)','Go (1)','Node (1)']);
+});
+
+test('five sample preset buttons analyze immediately without a log file and retain localized controls',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const cases=[
+    ['node','ERR_MODULE_NOT_FOUND','missing-module'],
+    ['go','demo/queue','timeout'],
+    ['pytest','tests/test_cart.py::test_quantity','test-failure'],
+    ['rust','error[E0308]','type-error'],
+    ['docker','[builder 3/4] RUN npm ci','docker-build']
+  ];
+  assert.equal(wb.presetLabel?.innerHTML,'Load a sample log');
+  const log=wb.elements.get('log'),state=wb.elements.get('state'),json=wb.elements.get('json');
+  for(const lang of ['en','pt-BR']){
+    if(lang==='pt-BR')await wb.elements.get('language').onclick();
+    for(const [key,marker,rule] of cases){
+      const button=wb.elements.get('sample-'+key);
+      assert.ok(button,'Missing '+key+' preset');
+      button.focus();
+      await button.onclick();
+      assert.ok(log.value.includes(marker),key);
+      assert.equal(state.textContent,lang==='en'?'Analysis complete':'Análise concluída');
+      assert.equal(wb.doc.activeElement,button);
+      json.onclick();
+      const report=JSON.parse(wb.blobs.at(-1).parts[0]);
+      assert.equal(report.lang,lang);
+      assert.equal(report.summary.files,1);
+      assert.ok(report.findings.some(f=>f.rule===rule),key);
+      assert.ok(report.findings.every(f=>f.locations.every(l=>l.file==='sample-'+key+'.log')));
+    }
+  }
+  assert.equal(wb.presetLabel.innerHTML,'Carregar um log de exemplo');
+  await wb.elements.get('sample').onclick();
+  assert.match(log.value,/src\/api\.ts/);
+});
+
+test('a preset supersedes pending uploads and stale analysis, remains editable and follows a rapid language switch',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const zone=wb.elements.get('log-drop-zone'),log=wb.elements.get('log'),json=wb.elements.get('json');
+  let finish;
+  const pending=zone.ondrop(fileDrop([{name:'slow.log',size:1,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}]));
+  const first=wb.elements.get('sample-node');
+  const second=wb.elements.get('sample-pytest');
+  assert.ok(first&&second);
+  const earlier=first.onclick(),later=second.onclick();
+  const localized=wb.elements.get('language').onclick();
+  await Promise.all([earlier,later,localized]);
+  finish(new TextEncoder().encode('stale uploaded content').buffer);
+  await pending;
+  assert.match(log.value,/tests\/test_cart.py/);
+  json.onclick();
+  const report=JSON.parse(wb.blobs.at(-1).parts[0]);
+  assert.equal(report.lang,'pt-BR');
+  assert.ok(report.findings.every(f=>f.locations.every(l=>l.file==='sample-pytest.log')));
+  log.value='ENOSPC';
+  log.oninput();
+  await wb.elements.get('analyze').onclick();
+  json.onclick();
+  const edit=JSON.parse(wb.blobs.at(-1).parts[0]);
+  assert.equal(edit.findings[0].rule,'disk-full');
+  assert.equal(edit.findings[0].locations[0].file,'pasted.log');
+});
+
+test('a pending baseline selected before a preset is applied to its completed report',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const prior=await exportReport(analyze([{name:'before.log',text:'panic: test timed out after 30s\nFAIL    demo/queue    30.004s\nFAIL    demo/queue    30.007s'}]));
+  const bytes=new TextEncoder().encode(JSON.stringify(prior));
+  let finish;
+  const baseline=wb.elements.get('baseline');
+  baseline.files=[{size:bytes.length,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}];
+  const pending=baseline.onchange();
+  const sample=wb.elements.get('sample-go').onclick();
+  finish(bytes.buffer);
+  await Promise.all([pending,sample]);
+  wb.elements.get('json').onclick();
+  const report=JSON.parse(wb.blobs.at(-1).parts[0]);
+  assert.equal(report.summary.unchanged,prior.summary.groups);
+  assert.equal(report.summary.new,0);
+});
+
+test('a source folder finishing during preset analysis is included in the completed report',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const bytes=new TextEncoder().encode(Array(30).fill('// sample').join('\n'));
+  let finish;
+  const picker=wb.elements.get('code-files');
+  picker.files=[{name:'lib.rs',webkitRelativePath:'root/src/lib.rs',size:bytes.length,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}];
+  const pending=picker.onchange();
+  const sample=wb.elements.get('sample-rust').onclick();
+  finish(bytes.buffer);
+  await Promise.all([pending,sample]);
+  wb.elements.get('json').onclick();
+  const report=JSON.parse(wb.blobs.at(-1).parts[0]);
+  assert.equal(report.context.sourceFiles,1);
+  assert.ok(report.findings.some(f=>f.codeLocations.some(l=>l.path==='src/lib.rs'&&l.verified)));
+});
+
+test('clearing a selected baseline while a preset is hashing produces an uncompared report',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const prior=await exportReport(analyze([{name:'before.log',text:'ENOSPC'}]));
+  const bytes=new TextEncoder().encode(JSON.stringify(prior));
+  const baseline=wb.elements.get('baseline');
+  baseline.files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];
+  await baseline.onchange();
+  const sample=wb.elements.get('sample-node').onclick();
+  wb.elements.get('clear-baseline').onclick();
+  await sample;
+  wb.elements.get('json').onclick();
+  const report=JSON.parse(wb.blobs.at(-1).parts[0]);
+  assert.equal(report.summary.new,null);
+  assert.equal(report.summary.resolved,null);
+  assert.ok(report.findings.every(f=>f.status==='uncompared'));
+});
+
+test('a pending invalid optional input still reports its error without losing the selected sample',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const bytes=new TextEncoder().encode('invalid baseline');
+  let finish;
+  const baseline=wb.elements.get('baseline'),sampleBtn=wb.elements.get('sample-node');
+  baseline.files=[{size:bytes.length,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})}];
+  const pending=baseline.onchange(),sample=sampleBtn.onclick();
+  finish(bytes.buffer);
+  await Promise.all([pending,sample]);
+  assert.equal(wb.elements.get('state').textContent,'Input error');
+  assert.match(wb.elements.get('results').textContent,/Invalid baseline JSON/);
+  assert.match(wb.elements.get('log').value,/ERR_MODULE_NOT_FOUND/);
+  wb.elements.get('json').onclick();
+  assert.equal(wb.downloads.length,0);
+  await wb.elements.get('analyze').onclick();
+  assert.equal(wb.elements.get('state').textContent,'Analysis complete');
+  wb.elements.get('json').onclick();
+  assert.equal(JSON.parse(wb.blobs.at(-1).parts[0]).findings[0].rule,'missing-module');
+});
+
+test('a failing optional source read keeps the sample editable and blocks stale export',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  let reject;
+  const picker=wb.elements.get('code-files');
+  picker.files=[{name:'lib.rs',webkitRelativePath:'root/src/lib.rs',size:1,arrayBuffer:()=>new Promise((_,r)=>{reject=r;})}];
+  const pending=picker.onchange(),sample=wb.elements.get('sample-rust').onclick();
+  reject(Error('source read failed'));
+  await Promise.all([pending,sample]);
+  assert.equal(wb.elements.get('state').textContent,'Input error');
+  assert.match(wb.elements.get('results').textContent,/source read failed/);
+  assert.match(wb.elements.get('log').value,/error\[E0308\]/);
+  wb.elements.get('json').onclick();
+  assert.equal(wb.downloads.length,0);
+  await wb.elements.get('analyze').onclick();
+  assert.equal(wb.elements.get('state').textContent,'Analysis complete');
+  wb.elements.get('json').onclick();
+  assert.equal(JSON.parse(wb.blobs.at(-1).parts[0]).context.sourceFiles,0);
 });
