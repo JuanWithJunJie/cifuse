@@ -28,8 +28,8 @@ test('pass/fail change has separate baseline evidence and does not add a diagnos
       previousLocation:{file:'run-a.txt',line:2},currentLocation:{file:'run-b.txt',line:2},
     }]);
     assert.equal(shared.summary.new,0);
-    assert.equal(shared.summary.resolved,3);
-    assert.equal(shared.summary.unchanged,2);
+    assert.equal(shared.summary.resolved,1);
+    assert.equal(shared.summary.unchanged,1);
     assert.equal(shared.testObservations.find(o=>o.name===subtotal).failed.line,3);
     assert.match(markdown(shared),/Changed observations across runs/);
     assert.match(markdown(shared),/Reruns and investigation are needed/);

@@ -19,3 +19,7 @@
 .log-drop-zone{border:1px dashed var(--border);border-radius:7px;padding:12px;flex-wrap:wrap}
 .log-drop-zone[data-dragging="true"]{border-color:var(--accent);background:#111d29}
 .file-button:focus-within{outline:3px solid var(--accent);outline-offset:4px}
+
+.sample-presets{margin:0 0 12px;color:var(--muted);font-size:11px}
+.sample-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.sample-buttons button{min-height:36px;padding:5px 12px;font-size:12px}

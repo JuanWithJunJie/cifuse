@@ -12,7 +12,18 @@ export const rules = [
       'Examine as mensagens do compilador para identificar o arquivo afetado, dependências ausentes ou configurações incompatíveis do Java ou do plugin. Reproduza com as mesmas versões do Maven e do JDK usando a fase compile ou test-compile que falhou.'
     ]
   },
+  {
+    id:'kotlin-compilation',
+    match:/(?!)/,
+    title:['Gradle / Kotlin compilation failure','Falha de compilação Gradle / Kotlin'],
+    hint:[
+      'Inspect the Kotlin compiler errors (file, line, column) and the failing compileKotlin task. Reproduce locally with the same Gradle task and Kotlin/JDK versions.',
+      'Inspecione os erros do compilador Kotlin (arquivo, linha, coluna) e a tarefa compileKotlin que falhou. Reproduza localmente com a mesma tarefa Gradle e versões do Kotlin/JDK.'
+    ]
+  },
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
+  // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
+  {id:'test-error', match:/(?!)/, title:['Test stopped with an error','Teste interrompido por um erro'], hint:['Open the reported line and read the exception, then run the named test alone. An error during setup or teardown comes from a fixture, not from the test itself.','Abra a linha indicada e leia a exceção; depois execute o teste isoladamente. Um erro no setup ou no teardown vem de uma fixture, não do próprio teste.']},
   {id:'permission-denied', match:/EACCES|Permission denied|Resource not accessible by integration/i, title:['Access was denied','Acesso negado'], hint:['Check the file ownership or the token permission required by this operation. Grant only the scope the operation needs.','Verifique o proprietário do arquivo ou a permissão necessária para a operação. Conceda apenas o escopo necessário.']},
   {id:'network-failure', match:/ECONNREFUSED|ECONNRESET|\bENOTFOUND\b|EAI_AGAIN|ETIMEDOUT|Could not resolve host/i, title:['Network or name resolution failure','Falha de rede ou DNS'], hint:['Check service readiness, hostnames and runner connectivity. Retry only after checking whether the operation is safe to repeat.','Verifique disponibilidade do serviço, nomes de host e conectividade do runner. Repita somente se a operação puder ser repetida com segurança.']},
   {id:'disk-full', match:/ENOSPC|No space left on device/i, title:['Runner storage exhausted','Armazenamento do runner esgotado'], hint:['Inspect disk usage and retained artifacts or caches. Remove only disposable data or increase runner storage.','Inspecione o uso do disco, artefatos e caches. Remova apenas dados descartáveis ou amplie o armazenamento.']},
@@ -21,6 +32,25 @@ export const rules = [
   {id:'timeout', match:/TimeoutError|timed out after|exceeded.*timeout|operation timed out/i, title:['Operation timed out','Tempo limite excedido'], hint:['Inspect the operation and its readiness dependencies. Measure duration before raising the timeout; this may be a slow or unavailable service.','Inspecione a operação e seus serviços dependentes. Meça a duração antes de aumentar o timeout; o serviço pode estar lento ou indisponível.']},
   {id:'rust-panic', match:/^thread '[^']*' (?:\(\d+\) )?panicked at\b/, title:['Rust code panicked','Código Rust gerou um panic'], hint:['Open the reported location and read the panic message below it. For a test, run it alone with cargo test and its full name; set RUST_BACKTRACE=1 when the panic comes from a helper.','Abra a localização indicada e leia a mensagem do panic logo abaixo. Se for um teste, execute-o isoladamente com cargo test e o nome completo; defina RUST_BACKTRACE=1 quando o panic vier de uma função auxiliar.']},
   {id:'docker-build', match:/(?!)/, title:['Docker build failure','Falha na construção Docker'], hint:['Inspect the failing Dockerfile instruction and its log context. Verify build-context paths for COPY/ADD or reproduce the RUN command and check its exit code.','Examine a instrução do Dockerfile que falhou e o contexto do log. Verifique os caminhos do contexto de construção para COPY/ADD ou reproduza o comando RUN e verifique seu código de saída.']},
+  // The next two never match a line by themselves: go.js reads these reports, which span several lines.
+  {
+    id:'go-compilation',
+    match:/(?!)/,
+    title:['Go compilation failure','Falha de compilação Go'],
+    hint:[
+      'Fix the first error of each listed package, then run go build ./... or go vet ./... locally. A package can also fail because one that it imports does not compile.',
+      'Corrija o primeiro erro de cada pacote listado e execute go build ./... ou go vet ./... localmente. Um pacote também pode falhar porque um pacote que ele importa não compila.'
+    ]
+  },
+  {
+    id:'go-panic',
+    match:/(?!)/,
+    title:['Go code panicked','Código Go gerou um panic'],
+    hint:[
+      'Open the reported location: it is the first frame outside the Go runtime. For a test, run it alone with go test -run and its name.',
+      'Abra a localização indicada: é o primeiro frame fora do runtime do Go. Para um teste, execute-o isoladamente com go test -run e o seu nome.'
+    ]
+  },
   // Never matches a line by itself: lint.js reads these reports, which span several lines.
   {id:'lint-error', match:/(?!)/, title:['Lint rule violated','Regra de lint violada'], hint:['Open the listed files and fix the code, or run the linter locally with its fix option and review the diff. Change the rule configuration only if the team agrees that the rule does not apply.','Abra os arquivos listados e corrija o código, ou execute o linter localmente com a opção de correção e revise o diff. Altere a configuração da regra somente se a equipe concordar que ela não se aplica.']},
   {id:'generic-error', match:/(?:^|\s)(?:error|fatal):|##\[error\]|Process completed with exit code [1-9]/i, title:['Unclassified failure signal','Sinal de falha não classificado'], hint:['Inspect the surrounding log. This fallback preserves evidence but cannot identify the underlying cause.','Inspecione o contexto do log. Esta regra preserva a evidência, mas não identifica a causa.']}

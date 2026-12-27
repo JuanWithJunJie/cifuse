@@ -2,7 +2,7 @@ import {enrich} from './src/context.js';
 import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline} from './src/engine.js';
 const $=id=>document.getElementById(id);
 const translations={
-source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',share:'Copiar link',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
+source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',share:'Copiar link',samplePresets:'Carregar um log de exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
 const originals=new Map([...document.querySelectorAll('[data-i18n]')].map(el=>[el,el.innerHTML]));
 let lang='en',sources=[],baseline,report,codeFiles={};
 let toolFilter,sharedOnly=false;
@@ -53,6 +53,7 @@ async function readStreamBounded(stream,limit){
 async function encodeShareReport(data){
   if(typeof CompressionStream!=='function')throw Error('share-unsupported');
   const raw=new TextEncoder().encode(JSON.stringify(data));
+  if(raw.byteLength>MAX_SHARE_JSON_BYTES)throw Error('share-too-large');
   const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
   const maxCompressed=Math.floor((MAX_SHARE_HASH_CHARS-SHARE_PREFIX.length)*3/4);
   let compressed;
@@ -70,9 +71,9 @@ function isValidShareReport(value){
   if(!Array.isArray(value.findings)||value.findings.length>5000||!Array.isArray(value.errorGroups))return false;
   const sigs=new Map();
   for(const f of value.findings){
-    if(!f||typeof f!=='object'||typeof f.signature!=='string'||typeof f.title!=='string'||typeof f.hint!=='string'||typeof f.evidence!=='string'||!Array.isArray(f.locations))return false;
-    if(f.locations.some(l=>!l||typeof l!=='object'||typeof l.file!=='string'||!Number.isSafeInteger(l.line)||l.line<1))return false;
-    if(f.codeLocations!==undefined&&(!Array.isArray(f.codeLocations)||f.codeLocations.some(l=>!l||typeof l!=='object'||typeof l.path!=='string'||!Number.isSafeInteger(l.line)||l.line<1||!Array.isArray(l.snippet))))return false;
+    if(!f||typeof f!=='object'||typeof f.signature!=='string'||typeof f.title!=='string'||typeof f.hint!=='string'||f.evidence!==f.title||!Array.isArray(f.locations))return false;
+    if(f.locations.some(l=>!l||typeof l!=='object'||typeof l.file!=='string'||!Number.isSafeInteger(l.line)||l.line<1||(l.context!==undefined&&(!Array.isArray(l.context)||l.context.length))))return false;
+    if(f.codeLocations!==undefined&&(!Array.isArray(f.codeLocations)||f.codeLocations.some(l=>!l||typeof l!=='object'||typeof l.path!=='string'||!Number.isSafeInteger(l.line)||l.line<1||!Array.isArray(l.snippet)||l.snippet.length)))return false;
     if(f.codeDiagnostics!==undefined&&(!Array.isArray(f.codeDiagnostics)||f.codeDiagnostics.some(d=>!d||typeof d!=='object'||typeof d.path!=='string'||!Number.isSafeInteger(d.line)||typeof d.specifier!=='string'||!Array.isArray(d.candidates))))return false;
     if(f.diagnosis!==undefined&&(!f.diagnosis||typeof f.diagnosis!=='object'||!Array.isArray(f.diagnosis.checks)))return false;
     sigs.set(f.signature,f);
@@ -112,9 +113,12 @@ const node=(tag,text,className)=>{const el=document.createElement(tag);el.textCo
 function updateExportStatus(){const el=$('export-status');if(!exportStatus){el.textContent='';return;}const msg=shareStatusMessages[exportStatus];if(msg){el.textContent=t(msg[0],msg[1]);return;}const format=exportStatus==='json'?'JSON':'Markdown';const file=exportStatus==='json'?'cifuse-report.json':'cifuse-report.md';el.textContent=t(`${format} report download requested (${file}).`,`Download do relatório ${format} solicitado (${file}).`);}
 function setExportStatus(next){exportStatus=next;updateExportStatus();}
 function error(e){logLoadState=undefined;sharedOnly=false;generation++;shared=undefined;$('results').replaceChildren(node('p',e.message,'error'));$('state').textContent=t('Input error','Erro de entrada');report=undefined;setExportStatus();}
-async function run(){if(logLoadState==='loading')return;logLoadState=undefined;sharedOnly=false;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const current=enrich(analyze(input,{lang,baseline}),codeFiles);
-  const next=await exportReport(current,baseline);
+async function run(){if(logLoadState==='loading')return;logLoadState=undefined;sharedOnly=false;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const selectedBaseline=baseline,selectedCode=codeFiles;const current=enrich(analyze(input,{lang,baseline:selectedBaseline}),selectedCode);
+  const next=await exportReport(current,selectedBaseline);
   if(id!==generation)return;
+  // A preset starts hashing immediately. If locale or optional local inputs
+  // changed while hashing, re-analyze the same log with the current selection.
+  if(current.lang!==lang || selectedBaseline!==baseline || selectedCode!==codeFiles)return run();
   shared=next;report=current;report.summary=next.summary;
   report.testObservations=next.testObservations;report.testChanges=next.testChanges;
   current.findings.forEach((f,i)=>{f.status=next.findings[i].status;});
@@ -218,11 +222,12 @@ const tools = [
   ['Maven', /\.java$/i, /\bmaven\b|\.java\b|^\[ERROR\] (?:COMPILATION|Failed to)/i],
   ['Cargo', /\.rs$/i, /\berror\[E\d{4}\]|\.rs\b|\bcargo\b|^thread '.*' (?:\(\d+\) )?panicked at/i],
   ['Python', /\.py$/i, /\.py\b|\b(?:mypy|pyright|pytest|pip)\b|ModuleNotFoundError|No module named|ResolutionImpossible/i],
-  ['Go', /(?:\.go|(?:^|\/)go\.(?:mod|sum))$/i, /\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
+  ['Go', /(?:\.go|(?:^|\/)go\.(?:mod|sum))$/i, /^--- FAIL: |\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
   ['Node', /\.[cm]?[jt]sx?$/i, /\bTS\d{4,5}\b|\b(?:npm|pnpm|yarn|node)\b|ERESOLVE|ERR_[A-Z]|\.[cm]?[jt]sx?\b|Cannot find (?:module|package)|JavaScript heap/i],
 ];
 const toolOf = (finding, file) => {
   if (finding.rule === 'maven-compilation') return 'Maven';
+  if (finding.rule.startsWith('go-')) return 'Go';
   const source = file.kind === 'source' && tools.find(([, path]) => path.test(file.path));
   return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
 };
@@ -279,7 +284,7 @@ $('code-files').onchange=async()=>{const id=++code;try{
  }
  if(id!==code)return;
  codeFiles=next;
- $('code-count').textContent=`${selected.length} ${t('source/config files loaded','arquivos de código/configuração carregados')}`;if(report)run();
+ $('code-count').textContent=`${selected.length} ${t('source/config files loaded','arquivos de código/configuração carregados')}`;if(report&&!sharedOnly)run();
 }catch(e){if(id!==code)return;codeFiles={};$('code-count').textContent='';error(e);}};
 $('analyze').onclick=()=>{toolFilter=undefined;return run();};
 $('log').oninput=()=>{generation++;logs++;sharedOnly=false;shared=report=undefined;setExportStatus();sources=[];$('files').value='';if(logLoadState)showLogLoadState('ready');};
@@ -329,7 +334,23 @@ Error: connect ECONNREFUSED 127.0.0.1:5432
 FAIL tests/auth.test.ts
 AssertionError: expected 200, received 503
 Process completed with exit code 1`;
-$('sample').onclick=()=>{toolFilter=undefined;logLoadState=undefined;logs++;sources=[];$('files').value='';$('log').value=sample;return run();};
+// These short sanitized samples are embedded so they work with connect-src 'none'.
+const presets={
+  node:"TAP version 13\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'demo-theme' imported from src/render.js\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'demo-theme' imported from src/render.js\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal",
+  go:"panic: test timed out after 30s\nFAIL    demo/queue    30.004s\nFAIL    demo/queue    30.007s",
+  pytest:"=========================== short test summary info ============================\nFAILED tests/test_cart.py::test_quantity - assert 3 == 2\nFAILED tests/test_cart.py::test_subtotal - assert 12 == 8",
+  rust:"error[E0308]: mismatched types\n  --> src/lib.rs:8:5\nerror[E0308]: mismatched types\n  --> src/parser.rs:13:9\nerror[E0425]: cannot find value `total` in this scope\n  --> src/lib.rs:21:5",
+  docker:"#4 [builder 1/4] FROM docker.io/library/node:22\n#4 DONE 0.4s\n#7 [builder 3/4] RUN npm ci\n#8 [runtime 2/3] COPY dist /app\n#7 0.27 npm ERR! code ERESOLVE\n#8 ERROR: failed to calculate checksum of ref abc: \"/dist\": not found\n#7 ERROR: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"
+};
+function loadSample(text,name){
+  toolFilter=undefined;logs++;shared=report=undefined;setExportStatus();
+  sources=name?[{name,text}]:[];$('files').value='';$('log').value=text;
+  showLogLoadState('ready');
+  return run();
+}
+$('sample').onclick=()=>loadSample(sample);
+for(const [key,text] of Object.entries(presets))
+  $('sample-'+key).onclick=()=>loadSample(text,'sample-'+key+'.log');
 for(const format of ['json','markdown'])$(format).onclick=e=>{const button=e?.currentTarget||$(format);if(!shared){setExportStatus('empty');button.focus();return;}const a=document.createElement('a');const url=URL.createObjectURL(new Blob([format==='json'?JSON.stringify(shared,null,2):markdown(shared)],{type:format==='json'?'application/json':'text/markdown'}));a.href=url;a.download=`cifuse-report.${format==='json'?'json':'md'}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setExportStatus(format);button.focus();};
 $('share').onclick=async e=>{
   const button=e?.currentTarget||$('share');
@@ -339,7 +360,7 @@ $('share').onclick=async e=>{
     const hash=await encodeShareReport(shared);
     if(id!==generation)return;
     const loc=globalThis.location;
-    const base=loc?`${loc.origin??''}${loc.pathname??''}${loc.search??''}`:'';
+    const base=loc?`${loc.origin??''}${loc.pathname??''}`:'';
     const url=base?`${base}${hash}`:hash;
     if(!globalThis.navigator?.clipboard?.writeText){setExportStatus('share-clipboard');button.focus();return;}
     try{

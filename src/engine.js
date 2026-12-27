@@ -2,6 +2,9 @@ import {errorCode, rules} from './rules.js';
 import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
+import {pytestReader} from './pytest.js';
+import {goReader} from './go.js';
+import {kotlinReader} from './kotlin.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -141,6 +144,8 @@ const rustError = /^(?:##\[error\]\s*)?error(?:\[E\d{4}\])?:/i;
 const compilerRule = rules.find(rule => rule.id === 'type-error');
 const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
+const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
+const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
   for (let i = index + 2; i < Math.min(all.length, index + 60); i++) {
@@ -246,13 +251,14 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(logFile.length>4096||source.text.includes('\0')||/^PK(?:\x03\x04|\x05\x06|\x07\x08)/.test(source.text))throw Error('Expected a UTF-8 text log');
     const all=source.text.split(/\r?\n/,100001-lines); lines+=all.length;
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
-    const readLint=lintReader(all,clean);
-    let readDocker=dockerReader(), dockerStream='';
+    const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
+    const readGo=goReader(all,clean), goPackages=new Map();
+    let readDocker=dockerReader(), readKotlin=kotlinReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -271,10 +277,20 @@ export function analyze(sources, {lang='en', baseline}={}) {
         }
       }
       let lint=readLint(line,i);
+      const go=lint?undefined:readGo(line,i);
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const docker=readDocker(line);
+      const dockerLine=readDocker(line), test=tests.get(i);
+      if(test?.total)continue;
+      if(test?.duplicateOf){
+        // Older baselines hold a signature for each of these lines.
+        if(rule)rememberAlias(signature(rule.id,line),test.duplicateOf.signature);
+        continue;
+      }
+      const docker=test?undefined:dockerLine;
+      const kotlin=test||docker||go?undefined:readKotlin(line);
+      if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -284,14 +300,28 @@ export function analyze(sources, {lang='en', baseline}={}) {
         rule=lintRule;
         code=lint.code;
       }
+      if(!test&&go&&(!rule||broadRules.includes(rule.id))){
+        if(!go.rule){
+          // Older baselines stored this line instead of the failures of its package.
+          if(rule&&goPackages.has(go.covered))rememberAlias(signature(rule.id,line),goPackages.get(go.covered));
+          continue;
+        }
+        rule=rules.find(entry=>entry.id===go.rule);
+        code=go.code;
+        lint=go;
+      }
+      if(kotlin){rule=kotlinRule;code=null;}
+      if(test)({rule,code}=test);
+      const found=test??kotlin??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin?signatureFor(rule.id,kotlin.detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
+      if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
       if(docker&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       // Only colours and cursor moves used to be removed.
@@ -300,7 +330,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
         const oldLine=dropTimestamp(dropTimestamp(mask(withCodes))), previousRule=classify(oldLine).rule;
         if(previousRule)rememberAlias(signatureFor(previousRule.id,oldLine),key);
       }
-      if(lint&&formerRule)rememberAlias(signature(formerRule.id,line),key);
+      if(found&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       if(raw!==unwrapped){
         const oldLine=cleanTimestamp(raw), previousRule=classify(oldLine).rule;
         if(previousRule){
@@ -310,15 +340,15 @@ export function analyze(sources, {lang='en', baseline}={}) {
       let item=groups.get(key);
       if (!item) {
         if(groups.size>=5000)throw Error('Log exceeds 5000 signatures');
-        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:docker?docker.detail.slice(0,1200):lint?lint.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
+        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:docker?docker.detail.slice(0,1200):found?found.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
         groups.set(key,item);
       }
       item.count++;
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
-      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??line.length,1200))>5_000_000)
+      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
-      const sourcePath = docker ? undefined : lint ? lint.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
+      const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }
   }
@@ -436,6 +466,57 @@ export function junit(report, {top} = {}) {
 }
 
 // One GitHub workflow command per error group and file.
+// Relative paths stay relative to the checkout; absolute ones become file URIs.
+function fileUri(path) {
+  const parts = redact(path).toWellFormed().replaceAll('\\', '/').split('/').map(encodeURIComponent);
+  if (/^[a-z]:[\\/]/i.test(path)) return 'file:///' + [path.slice(0, 2), ...parts.slice(1)].join('/');
+  return (path.startsWith('/') ? 'file://' : '') + parts.join('/');
+}
+/** SARIF 2.1.0 with one result per error group and file. */
+export function sarif(report, {top} = {}) {
+  const pt = report.lang === 'pt-BR';
+  const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
+  const {groups, hidden} = limitGroups(report.errorGroups, top);
+  const rules = new Map(), results = [];
+  const place = (path, line) => ({physicalLocation: {
+    artifactLocation: {uri: fileUri(path)}, ...(line > 0 ? {region: {startLine: line}} : {})
+  }});
+  for (const group of groups) {
+    for (const file of group.files) {
+      const entry = file.findings[0], {hint, title} = findings.get(entry.signature);
+      if (!rules.has(group.rule)) rules.set(group.rule, {id: group.rule, shortDescription: {text: title}, help: {text: hint}});
+      const log = entry.firstLocation;
+      // The log can name several lines of one file. The first is the place of the result.
+      const lines = file.kind === 'log' ? [log.line] : [...new Set(file.findings.flatMap(({signature}) =>
+        (findings.get(signature).codeLocations ?? []).filter(location => location.path === file.path).map(location => location.line)
+      ))].sort((a, b) => a - b);
+      const related = lines.slice(1).map(line => place(file.path, line));
+      if (file.kind === 'source') related.push({...place(log.file, log.line), message: {text: pt ? 'Primeira ocorrência no log' : 'First seen in the log'}});
+      results.push({
+        ruleId: group.rule,
+        ruleIndex: [...rules.keys()].indexOf(group.rule),
+        level: 'error',
+        message: {text: redact(`${group.code ? group.code + ' · ' : ''}${group.title} (×${file.count}). ${hint}`)},
+        locations: [place(file.path, lines[0])],
+        ...(related.length ? {relatedLocations: related} : {}),
+        partialFingerprints: {'cifuseSignature/v1': entry.signature}
+      });
+    }
+  }
+  return {
+    $schema: 'https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: {driver: {name: 'CIFuse', informationUri: 'https://github.com/brunnojob/cifuse', rules: [...rules.values()]}},
+      language: report.lang,
+      invocations: [{
+        executionSuccessful: true,
+        ...(hidden ? {toolExecutionNotifications: [{level: 'note', message: {text: hiddenNotice(hidden, pt)}}]} : {})
+      }],
+      results
+    }]
+  };
+}
 export function annotations(report, {top} = {}) {
   const pt = report.lang === 'pt-BR';
   const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
