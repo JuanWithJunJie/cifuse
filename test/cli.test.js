@@ -58,7 +58,7 @@ test('--redact masks addresses in every output and keeps lines, files and baseli
   assert.equal(plain.findings.length,2);
   assert.deepEqual(masked.findings.map(f=>f.signature),plain.findings.map(f=>f.signature));
   assert.deepEqual(masked.findings.map(f=>f.locations.map(l=>l.line)),[[2],[3]]);
-  for(const format of ['json','markdown','github','junit']){
+  for(const format of ['json','markdown','github','junit','sarif']){
     const result=run('--format',format,'--redact');
     assert.equal(result.status,0,result.stderr);
     assert.match(result.stdout,/REDACTED/);
@@ -77,7 +77,7 @@ test('--redact masks addresses in every output and keeps lines, files and baseli
 test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,8);});
 for(const [stack,signatures,groups] of [
   ['node',2,[['ERR_MODULE_NOT_FOUND',2],['test-failure',1]]],
-  ['pytest',2,[['test-failure',2]]],
+  ['pytest',2,[['AssertionError',2]]],
   ['go',2,[['timeout',1],['test-failure',2]]],
   ['cargo',2,[['E0308',2],['E0425',1]]]
 ]){
@@ -422,4 +422,56 @@ test('--no-color, NO_COLOR, and non-TTY disable ANSI escape codes in CLI output'
     assert.equal(result.status,0,result.stderr);
     assert.doesNotMatch(result.stdout,/\x1b\[/);
   }
+});
+test('--output writes each format to a new file and only a confirmation to stderr',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-output-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  for(const format of ['json','markdown','github','junit','sarif']){
+    const path=join(dir,'missing','parents',format);
+    const result=cli('--demo','--format',format,'--output',path);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(result.stdout,'');
+    assert.equal(result.stderr,`CIFuse: report written to ${path}\n`);
+    assert.equal(await readFile(path,'utf8'),cli('--demo','--format',format).stdout);
+  }
+  const report=join(dir,'relatório.md');
+  const translated=cli('--demo','--lang','pt-BR','--output',report,'--fail-on','findings');
+  assert.equal(translated.status,1);
+  assert.equal(translated.stderr,`CIFuse: relatório salvo em ${report}\n`);
+  assert.equal(await readFile(report,'utf8'),cli('--demo','--lang','pt-BR').stdout);
+
+  // The JSON file works as a baseline, and a report without findings still creates the file.
+  assert.equal(cli('--demo','--baseline',join(dir,'missing','parents','json'),'--fail-on-new').status,0);
+  const clean=join(dir,'clean.log'),empty=join(dir,'empty.txt');
+  await writeFile(clean,'all good\n');
+  assert.equal(cli(clean,'--format','github','--output',empty).status,0);
+  assert.equal(await readFile(empty,'utf8'),'');
+});
+test('--output keeps existing files, rejects local details and stays plain on a TTY',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-output-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const existing=join(dir,'report.md');
+  await writeFile(existing,'keep me');
+  const summary=join(dir,'summary.md');
+  const refused=spawnSync(process.execPath,['bin/cifuse.js','--demo','--summary','--output',existing],
+    {env:{...process.env,GITHUB_STEP_SUMMARY:summary},encoding:'utf8'});
+  assert.equal(refused.status,2);
+  assert.equal(refused.stderr,'CIFuse: --output path already exists\n');
+  await assert.rejects(readFile(summary),{code:'ENOENT'});
+  assert.equal(await readFile(existing,'utf8'),'keep me');
+  assert.equal(cli('--demo','--output').status,2);
+
+  const env={...process.env};
+  for(const name of ['CI','GITHUB_ACTIONS','NO_COLOR','TERM'])delete env[name];
+  const tty=(...args)=>spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent("Object.defineProperty(process.stdout,'isTTY',{value:true})"),
+    'bin/cifuse.js','--demo',...args
+  ],{env,encoding:'utf8'});
+  const plain=join(dir,'plain.md'),details=join(dir,'details.md');
+  assert.equal(tty('--output',plain).status,0);
+  assert.doesNotMatch(await readFile(plain,'utf8'),/\x1b\[/);
+  const rejected=tty('--local-details','--output',details);
+  assert.equal(rejected.status,2);
+  assert.match(rejected.stderr,/--local-details cannot be combined with --output/);
+  await assert.rejects(readFile(details),{code:'ENOENT'});
 });
