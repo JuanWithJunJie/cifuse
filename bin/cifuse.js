@@ -6,10 +6,10 @@ import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
 import packageMetadata from '../package.json' with {type:'json'};
-import {analyze,annotations,junit,markdown,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
+import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
-Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
+Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
               [--output PATH]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
@@ -24,6 +24,7 @@ Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 s
 Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the rule title only.
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
+  --format sarif              Print SARIF 2.1.0 with one result per error group and file
   --top N                     Show only the top N highest-count failure groups
   --redact                    Also mask email addresses and temporary AWS key IDs in the report.
                               Leaves out test names with an address. Does not change --patch files.
@@ -83,7 +84,7 @@ async function main() {
   if(localDetails && (format || !process.stdout.isTTY || process.env.CI || process.env.GITHUB_ACTIONS))
     throw Error('--local-details requires a local interactive terminal without --format or CI');
   if(localDetails&&outputPath)throw Error('--local-details cannot be combined with --output');
-  if(format && !['json','markdown','github','junit'].includes(format))throw Error('Format must be json, markdown, github or junit');
+  if(format && !['json','markdown','github','junit','sarif'].includes(format))throw Error('Format must be json, markdown, github, junit or sarif');
   if(top!==undefined){
     if(!/^[1-9]\d*$/.test(top)||!Number.isSafeInteger(Number(top)))throw Error('--top must be a positive integer');
     top=Number(top);
@@ -99,6 +100,7 @@ async function main() {
   if(fix&&!patchPath&&!openPr)throw Error('--fix requires --patch or --open-pr');
   if(!files.length&&!githubRun)throw Error('Provide a log path, - for stdin, or --demo');
   if(files.length>100)throw Error('Maximum 100 files');
+  if(outputPath&&outputPath===patchPath)throw Error('--output and --patch must use different paths');
   // Fail before --summary, --patch or --open-pr change anything. writeNew still refuses a file created meanwhile.
   if(outputPath&&await lstat(outputPath).catch(error=>{if(error.code!=='ENOENT')throw error;}))
     throw Error('--output path already exists');
@@ -123,14 +125,16 @@ async function main() {
   if((report.validation&&!report.validation.passed)||(report.repair&&report.repair.status!=='validated'))process.exitCode=1;
   const exported=await exportReport(report,options.baseline);
   const shared=redacted?redactReport(exported):exported;
-  if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
+  if(summary&&!outputPath)await appendSummary(markdown(shared,{top}),shared.lang);
   const useColor=supportsColor({noColor:noColor||Boolean(outputPath),isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
   const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
-    format==='junit' ? junit(shared,{top}) : markdown(shared,{top,color:useColor});
+    format==='junit' ? junit(shared,{top}) :
+    format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) : markdown(shared,{top,color:useColor});
   const portuguese=shared.lang==='pt-BR';
   if(outputPath){
     await writeNew(outputPath,output&&output+'\n',[parse(outputPath).root]);
+    if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
     console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
   }else if(output)console.log(output);
   if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(portuguese

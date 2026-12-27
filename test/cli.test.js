@@ -58,7 +58,7 @@ test('--redact masks addresses in every output and keeps lines, files and baseli
   assert.equal(plain.findings.length,2);
   assert.deepEqual(masked.findings.map(f=>f.signature),plain.findings.map(f=>f.signature));
   assert.deepEqual(masked.findings.map(f=>f.locations.map(l=>l.line)),[[2],[3]]);
-  for(const format of ['json','markdown','github','junit']){
+  for(const format of ['json','markdown','github','junit','sarif']){
     const result=run('--format',format,'--redact');
     assert.equal(result.status,0,result.stderr);
     assert.match(result.stdout,/REDACTED/);
