@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {lstat} from 'node:fs/promises';
-import {appendSummary,boundedRead,boundedText,inputPath} from '../src/io.js';
+import {parse} from 'node:path';
+import {appendSummary,boundedRead,boundedText,inputPath,writeNew} from '../src/io.js';
 import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +11,7 @@ const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
+              [--output PATH]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
   gh run view ID --log-failed | cifuse scan -
@@ -18,7 +20,7 @@ Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 s
   cifuse scan -               Read a GitHub CLI log from stdin, when no local file is named scan.
                               Pipe gh run view ID --log-failed into this command.
   --local-details             Show filtered log and source excerpts on a local TTY only.
-                              Cannot be redirected, used in CI or combined with --format.
+                              Cannot be redirected, used in CI or combined with --format or --output.
 Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the rule title only.
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
@@ -29,6 +31,8 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --no-color                  Disable ANSI colors (also respects NO_COLOR and non-TTY stdout)
   --summary                   Append the Markdown report to GITHUB_STEP_SUMMARY when set
   --copy                      Copy the shared Markdown report to the local clipboard
+  --output PATH               Write the report to a new UTF-8 file instead of stdout.
+                              Creates missing directories and never replaces a file.
   --repo PATH                 Read tracked source/config files for context
   --repository OWNER/REPO     Link verified source locations (requires --commit)
   --commit SHA                Commit matching the supplied source checkout
@@ -38,7 +42,7 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --open-pr                   Push validated repair and open PR (git/gh auth required)
 Validation executes project code. Only use trusted repositories and commands.`;
 async function main() {
-  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false;
+  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});
@@ -63,6 +67,7 @@ async function main() {
     else if(arg==='--redact')redacted=true;
     else if(arg==='--no-color')noColor=true;
     else if(arg==='--copy')copy=true;
+    else if(arg==='--output')outputPath=inputPath(take());
     else if(arg==='--lang')options.lang=take();
     else if(arg==='--baseline')options.baseline=parseBaseline(await boundedRead(take()));
     else if(arg==='--fail-on')failOn=take();
@@ -77,6 +82,7 @@ async function main() {
   }
   if(localDetails && (format || !process.stdout.isTTY || process.env.CI || process.env.GITHUB_ACTIONS))
     throw Error('--local-details requires a local interactive terminal without --format or CI');
+  if(localDetails&&outputPath)throw Error('--local-details cannot be combined with --output');
   if(format && !['json','markdown','github','junit'].includes(format))throw Error('Format must be json, markdown, github or junit');
   if(top!==undefined){
     if(!/^[1-9]\d*$/.test(top)||!Number.isSafeInteger(Number(top)))throw Error('--top must be a positive integer');
@@ -93,6 +99,9 @@ async function main() {
   if(fix&&!patchPath&&!openPr)throw Error('--fix requires --patch or --open-pr');
   if(!files.length&&!githubRun)throw Error('Provide a log path, - for stdin, or --demo');
   if(files.length>100)throw Error('Maximum 100 files');
+  // Fail before --summary, --patch or --open-pr change anything. writeNew still refuses a file created meanwhile.
+  if(outputPath&&await lstat(outputPath).catch(error=>{if(error.code!=='ENOENT')throw error;}))
+    throw Error('--output path already exists');
   let size=0;const sources=[];
   for(const file of files){
     const name=file==='-'?'stdin':file;
@@ -115,14 +124,18 @@ async function main() {
   const exported=await exportReport(report,options.baseline);
   const shared=redacted?redactReport(exported):exported;
   if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
-  const useColor=supportsColor({noColor,isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
+  const useColor=supportsColor({noColor:noColor||Boolean(outputPath),isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
   const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
     format==='junit' ? junit(shared,{top}) : markdown(shared,{top,color:useColor});
-  if(output)console.log(output);
-  if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(shared.lang==='pt-BR'
-    ? 'CIFuse: área de transferência indisponível; o relatório ainda está na saída padrão.'
-    : 'CIFuse: clipboard unavailable; the report is still on stdout.');
+  const portuguese=shared.lang==='pt-BR';
+  if(outputPath){
+    await writeNew(outputPath,output&&output+'\n',[parse(outputPath).root]);
+    console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
+  }else if(output)console.log(output);
+  if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(portuguese
+    ? `CIFuse: área de transferência indisponível; o relatório ainda está ${outputPath?'no arquivo de saída':'na saída padrão'}.`
+    : `CIFuse: clipboard unavailable; the report is still ${outputPath?'in the output file':'on stdout'}.`);
   if((failOn==='findings'&&shared.findings.length)||(failOn==='new'&&shared.summary.new))process.exitCode=1;
 }
 process.stdout.on('error',e=>process.exit(e.code==='EPIPE'?(process.exitCode||0):2));
