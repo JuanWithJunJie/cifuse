@@ -13,6 +13,55 @@ test('supports Portuguese report and hints',()=>{const r=scan('ENOSPC',{lang:'pt
 test('rejects malformed and oversized input',()=>{assert.throws(()=>analyze([{name:'a',text:'x'.repeat(MAX_BYTES+1)}]),RangeError);assert.throws(()=>analyze([{name:'a'}]),TypeError);assert.throws(()=>analyze(Array.from({length:101},()=>({name:'a',text:''}))),RangeError);assert.throws(()=>scan('ENOSPC',{baseline:{schemaVersion:1,findings:[{}]}}),TypeError);});
 test('empty or normal logs are not failures',()=>{assert.equal(scan('All tests passed\n0 errors').summary.groups,0);assert.equal(analyze([]).summary.groups,0);});
 test('strips ANSI control sequences',()=>{assert.equal(redact('\u001b[31mError:\u001b[0m bad'),'Error: bad');});
+test('terminal codes do not change what a log reports', () => {
+  const log = [
+    'src/a.ts(3,5): error TS2322: Type A',
+    'error[E0308]: mismatched types',
+    ' --> src/main.rs:4:18',
+    "Error: Cannot find module 'left-pad'",
+    "ModuleNotFoundError: No module named 'requests'",
+    '/work/src/cart.js',
+    "  3:5  error  'x' is not defined  no-undef",
+    'TOKEN=private rejected'
+  ];
+  const plain = scan(log.join('\n'));
+  assert.deepEqual(plain.findings.map(f => f.rule), ['type-error', 'type-error', 'missing-module', 'missing-module', 'lint-error']);
+  const link = end => line => line.replace(/[\w/]+\.(?:ts|rs|js)/, file => `\x1b]8;id=1;file:///work/${file}${end}${file}\x1b]8;;${end}`);
+  const kinds = {
+    colours: line => line.replace(/\S+/g, word => `\x1b[1;31m${word}\x1b[0m`),
+    'colours with colons': line => `\x1b[38:5:196m${line}\x1b[m`,
+    'tput sgr0': line => line.replace(/\S+/g, word => `\x1b[31m${word}\x1b(B\x1b[m`),
+    'links ended by ST': link('\x1b\\'),
+    'links ended by BEL': link('\x07'),
+    'window titles': line => `\x1b]0;npm test\x07${line}`,
+    'line erasing': line => `\x1b[2K\x1b[1G${line}`,
+    'cursor saving': line => `\x1b7${line}\x1b8`,
+    'device strings': line => `\x1bP$q m\x1b\\${line}`
+  };
+  for (const [name, wrap] of Object.entries(kinds)) {
+    const report = scan(log.map(wrap).join('\n'));
+    assert.deepEqual(report.findings, plain.findings, name);
+    assert.deepEqual(report.errorGroups, plain.errorGroups, name);
+    const fromGitHub = scan(ghLog('test', 'Run', ...log.map(wrap)));
+    assert.deepEqual(fromGitHub.findings.map(f => f.signature), plain.findings.map(f => f.signature), name);
+    assert.deepEqual(fromGitHub.errorGroups, plain.errorGroups, name);
+  }
+});
+test('a terminal code without an end does not hide the text behind it', () => {
+  assert.equal(redact('\x1b]8;;Error: bad'), ']8;;Error: bad');
+  assert.equal(redact('\x1b]0;a\nError: bad\x07'), ']0;a\nError: bad\x07');
+  assert.equal(scan('\x1b]0;title Error: ENOSPC').findings[0].rule, 'disk-full');
+  assert.equal(redact('\x1bTOKEN=private \x1bPASSWORD=private'), 'TOKEN=[REDACTED] PASSWORD=[REDACTED]');
+  assert.equal(redact('a [31m] b ]8;; (B'), 'a [31m] b ]8;; (B');
+});
+test('a baseline that kept terminal codes still matches', () => {
+  const log = "Error: Cannot find \x1b(Bmodule 'left-pad'\n2026-01-01T10:00:00.1234567Z 2026-01-01 10:00:00 \x1b(BENOSPC\x1b(B";
+  const baseline = {schemaVersion: 1, findings: [
+    {signature: "generic-error:error: cannot find \x1b(bmodule 'left-pad'"}, {signature: 'disk-full:\x1b(benospc\x1b(b'}
+  ]};
+  const {summary} = scan(log, {baseline});
+  assert.deepEqual([summary.new, summary.resolved], [0, 0]);
+});
 test('Markdown escapes untrusted HTML and links',()=>{const md=markdown(scan('Error: <img src=x onerror=alert(1)> [click](https://x)'));assert.ok(!md.includes('<img'));assert.ok(!md.includes('[click]('));});
 
 test('groups diagnostics by explicit code and then by source file without merging signatures', () => {

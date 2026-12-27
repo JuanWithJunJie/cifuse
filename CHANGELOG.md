@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remove terminal links, window titles and `tput` resets from logs before matching, not only colours (#56).
 - Filter the workbench report by tool (Node, Python, Go, Cargo, Maven) when a log mixes several (#31).
 - Add `--redact` to mask email addresses and temporary AWS key IDs in CLI output (#29).
 - Add `--format github` annotations and `--summary` for the job summary (#14).

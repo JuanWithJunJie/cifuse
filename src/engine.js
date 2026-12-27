@@ -3,9 +3,14 @@ import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
-export function redact(value) {
-  return String(value)
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+// Colours and cursor moves, then links and window titles with their text, then short
+// codes such as the ESC ( B that tput sgr0 writes. Any other ESC goes alone, so that a
+// link without an end or a stray ESC cannot hide an error or half of a secret's name.
+const csi = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const terminalCodes = new RegExp(String.raw`${csi.source}|\x1b[\]PX^_][^\x07\x1b\r\n]*(?:\x07|\x1b\\)|\x1b(?:[#-/][0-~]|[78=>\\])?`, 'g');
+export const redact = value => mask(String(value).replace(terminalCodes, ''));
+function mask(text) {
+  return text
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED]')
     .replace(/\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\s*:[^\r\n]*/gi,'$1: [REDACTED]')
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi, '$1[REDACTED]')
@@ -42,7 +47,8 @@ export function redactReport(value) {
 // original redacted signature available for comparing pre-normalization reports.
 const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z(?:\s|$))/;
 const legacyKeys = new WeakMap();
-const cleanTimestamp = line => redact(line).replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
+const dropTimestamp = text => text.replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
+const cleanTimestamp = line => dropTimestamp(redact(line));
 const clean = line => cleanTimestamp(line.replace(ghColumns, ''));
 const signatureFor = (rule, cleanLine) =>
   rule + ':' + cleanLine.replace(/\b\d+(?:\.\d+)?(?:ms|s|m)?\b/g, '#').replace(/\s+/g, ' ').toLowerCase();
@@ -278,6 +284,12 @@ export function analyze(sources, {lang='en', baseline}={}) {
       const key=lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(rust)aliases.set(signature('generic-error',line),key);
+      // Only colours and cursor moves used to be removed.
+      const withCodes=unwrapped.replace(csi,'');
+      if(withCodes.includes('\x1b')){
+        const oldLine=dropTimestamp(dropTimestamp(mask(withCodes))), previousRule=classify(oldLine).rule;
+        if(previousRule)rememberAlias(signatureFor(previousRule.id,oldLine),key);
+      }
       if(lint&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       if(raw!==unwrapped){
         const oldLine=cleanTimestamp(raw), previousRule=classify(oldLine).rule;
