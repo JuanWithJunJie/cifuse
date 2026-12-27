@@ -2,6 +2,7 @@ import {errorCode, rules} from './rules.js';
 import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
+import {gradleDiagnostic} from './gradle.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -141,6 +142,7 @@ const rustError = /^(?:##\[error\]\s*)?error(?:\[E\d{4}\])?:/i;
 const compilerRule = rules.find(rule => rule.id === 'type-error');
 const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
+const gradleRule = rules.find(rule => rule.id === 'gradle-compilation');
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
   for (let i = index + 2; i < Math.min(all.length, index + 60); i++) {
@@ -277,6 +279,9 @@ export function analyze(sources, {lang='en', baseline}={}) {
       const docker=readDocker(line);
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
+      const gradle=docker?undefined:gradleDiagnostic(line);
+      const gradlePath=gradle?.path?redact(gradle.path):undefined;
+      if(gradle){rule=gradleRule;code=null;lint=undefined;}
 
       // A parsing error names no lint rule, so a more specific diagnosis wins.
       if(lint&&!lint.code&&rule&&rule.id!=='generic-error')lint=undefined;
@@ -290,10 +295,10 @@ export function analyze(sources, {lang='en', baseline}={}) {
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=gradle?signatureFor(gradleRule.id+':'+(gradlePath??gradle.task),gradle.message??line):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(rust)aliases.set(signature('generic-error',line),key);
-      if(docker&&formerRule)rememberAlias(signature(formerRule.id,line),key);
+      if((docker||gradle)&&formerRule)rememberAlias(signature(formerRule.id,line),key);
       // Only colours and cursor moves used to be removed.
       const withCodes=unwrapped.replace(csi,'');
       if(withCodes.includes('\x1b')){
@@ -318,7 +323,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
-      const sourcePath = docker ? undefined : lint ? lint.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
+      const sourcePath = gradle ? gradlePath : docker ? undefined : lint ? lint.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }
   }
