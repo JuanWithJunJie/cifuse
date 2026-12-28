@@ -53,6 +53,8 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 `--format github` prints one `::error` command per error group and file. `--summary` appends the Markdown report to `GITHUB_STEP_SUMMARY` and does nothing when it is unset. The summary stops at 900 KiB. Both omit log and source excerpts.
 
+Use `--only <tool>` and `--exclude <tool>` (comma-separated or repeatable) to isolate or hide ecosystems (`maven`, `cargo`, `python`, `go`, `node`, `other`) in mixed logs before `--top` and output formatters run. When combined with `--baseline`, `resolved` is set to `null` (and the Resolved column is omitted in Markdown) because exported baselines drop raw log evidence needed to scope removed signatures by tool.
+
 Run `node bin/cifuse.js build.log --format junit > report.xml` for CI dashboards. This produces one failing testcase per displayed error group, with occurrence counts and the first log location for each file, without raw excerpts. No findings produce zero testcases, not proof of a successful build.
 
 Run `node bin/cifuse.js build.log --format sarif > report.sarif` for editors and GitHub code scanning. This produces SARIF 2.1.0 with one result per displayed error group and file. A result points to the first line that the log names in a source file and lists the others as related locations. When the log names no source file, it points to the log line. Raw excerpts are omitted.

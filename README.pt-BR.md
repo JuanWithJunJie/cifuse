@@ -47,6 +47,8 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 `--format github` imprime um comando `::error` por grupo de erro e arquivo. `--summary` acrescenta o relatório Markdown a `GITHUB_STEP_SUMMARY` e não faz nada quando a variável não está definida. O resumo tem limite de 900 KiB. Ambos omitem trechos de logs e de código.
 
+Use `--only <ferramenta>` e `--exclude <ferramenta>` (separados por vírgula ou repetidos) para isolar ou ocultar ecossistemas (`maven`, `cargo`, `python`, `go`, `node`, `other`) em logs mistos antes de `--top` e dos formatadores. Com `--baseline`, `resolved` fica como `null` (e a coluna Resolvidas é omitida em Markdown) porque referências exportadas omitem a evidência bruta necessária para atribuir assinaturas removidas a uma ferramenta.
+
 Use `node bin/cifuse.js build.log --format junit > report.xml` para painéis de CI. O relatório gera um caso de teste com falha por grupo exibido, com contagens de ocorrências e a primeira localização no log de cada arquivo, sem trechos brutos. A ausência de sinais gera zero casos de teste e não comprova sucesso da compilação.
 
 Use `node bin/cifuse.js build.log --format sarif > report.sarif` para editores e o code scanning do GitHub. O relatório segue o SARIF 2.1.0, com um resultado por grupo de erro exibido e arquivo. Cada resultado aponta para a primeira linha que o log indica no arquivo de código e lista as demais como localizações relacionadas. Quando o log não indica um arquivo de código, aponta para a linha do log. Os trechos brutos são omitidos.

@@ -558,3 +558,94 @@ test('--output keeps existing files, rejects local details and stays plain on a 
   assert.match(rejected.stderr,/--local-details cannot be combined with --output/);
   await assert.rejects(readFile(details),{code:'ENOENT'});
 });
+
+test('--only and --exclude filter mixed logs across formatters and before --top',()=>{
+  const input=[
+    "src/api.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "src/api.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+    'FAILED tests/test_cart.py::test_quantity - assert 3 == 2',
+    'error[E0308]: mismatched types',
+    ' --> src/main.rs:4:5',
+    'main.go:7:2: error: undefined name',
+    '[ERROR] COMPILATION ERROR :',
+    'Error: connect ECONNREFUSED 127.0.0.1:5432',
+    'FAIL tests/auth.test.ts'
+  ].join('\n');
+  const run=(...args)=>spawnSync(process.execPath,['bin/cifuse.js','-',...args],{input,encoding:'utf8'});
+  const json=(...args)=>{const r=run('--format','json',...args);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
+  const onlyNode=json('--only','Node');
+  assert.deepEqual([onlyNode.summary.groups,onlyNode.summary.signals],[2,3]);
+  assert.deepEqual(onlyNode.errorGroups.map(g=>[g.code??g.rule,g.count]),[['TS2322',2],['test-failure',1]]);
+  // Shared test-failure group splits cleanly between python and node.
+  const onlyPy=json('--only','python');
+  assert.deepEqual([onlyPy.summary.groups,onlyPy.summary.signals],[1,1]);
+  assert.deepEqual(onlyPy.errorGroups.map(g=>[g.rule,g.count]),[['test-failure',1]]);
+  assert.deepEqual(json('--only','node,python,cargo','--only','go','--exclude','cargo','--exclude','go,node'),onlyPy);
+  assert.deepEqual(json('--only','other').errorGroups.map(g=>g.code),['ECONNREFUSED']);
+  assert.deepEqual(json('--exclude','node,other').errorGroups.map(g=>g.rule),['test-failure','type-error','generic-error','maven-compilation']);
+  const topMd=run('--only','node,cargo','--top','1');
+  assert.equal(topMd.status,0,topMd.stderr);
+  assert.match(topMd.stdout,/3 groups · 3 signatures · 4 signals/);
+  assert.match(topMd.stdout,/^## TS2322 .* \(2\)$/m);
+  assert.match(topMd.stdout,/\+2 more groups hidden$/m);
+  const gh=run('--only','maven','--format','github');
+  assert.equal(gh.status,0,gh.stderr);
+  assert.match(gh.stdout,/^::error .*Maven compilation failure/);
+  assert.match(run('--only','cargo','--format','junit').stdout,/tests="1" failures="1"/);
+  assert.equal(JSON.parse(run('--only','python','--format','sarif').stdout).runs[0].results.length,1);
+  assert.equal(run('--only','node','--exclude','node','--fail-on','findings').status,0);
+  assert.equal(run('--only','node','--fail-on','findings').status,1);
+  for(const bad of [['--only'],['--exclude'],['--only',''],['--only',','],['--only','node,'],
+    ['--only','unknown'],['--exclude','rust'],['--only','node,bogus']]){
+    const res=run(...bad);
+    assert.equal(res.status,2,bad.join(' '));
+    assert.equal(res.stdout,'');
+    assert.match(res.stderr,/Missing option value|requires at least one tool name|Unknown tool/);
+  }
+});
+
+test('--only and --exclude omit resolved counts when comparing against a baseline',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-filter-baseline-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const before=join(dir,'before.log'),after=join(dir,'after.log'),baseline=join(dir,'baseline.json');
+  await writeFile(before,[
+    "src/api.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+    'FAILED tests/test_cart.py::test_quantity - assert 3 == 2'
+  ].join('\n'));
+  const base=cli(before,'--format','json');
+  assert.equal(base.status,0,base.stderr);
+  await writeFile(baseline,base.stdout);
+  await writeFile(after,[
+    'FAILED tests/test_cart.py::test_quantity - assert 3 == 2',
+    'FAILED tests/test_cart.py::test_total - assert 5 == 4'
+  ].join('\n'));
+  // Unfiltered comparison still counts the disappeared Node failure as resolved.
+  const full=JSON.parse(cli(after,'--baseline',baseline,'--format','json').stdout);
+  assert.deepEqual([full.summary.new,full.summary.resolved,full.summary.unchanged],[1,1,1]);
+  // Filtered comparisons scope new/unchanged and omit resolved rather than leaking Node's count.
+  const py=JSON.parse(cli(after,'--baseline',baseline,'--only','python','--format','json').stdout);
+  assert.deepEqual([py.summary.new,py.summary.resolved,py.summary.unchanged],[1,null,1]);
+  const md=cli(after,'--baseline',baseline,'--only','python');
+  assert.equal(md.status,0,md.stderr);
+  assert.match(md.stdout,/\| New \| Unchanged \|\n[^\n]+\n\| 1 \| 1 \|/);
+  assert.doesNotMatch(md.stdout,/Resolved|\| null \|/);
+  const mdPt=cli(after,'--baseline',baseline,'--only','python','--lang','pt-BR');
+  assert.equal(mdPt.status,0,mdPt.stderr);
+  assert.match(mdPt.stdout,/\| Novas \| Inalteradas \|\n[^\n]+\n\| 1 \| 1 \|/);
+  assert.doesNotMatch(mdPt.stdout,/Resolvidas|\| null \|/);
+  // --quiet suppresses a filtered report with no matching findings even when another tool resolved.
+  const goAfter=join(dir,'go-after.log');
+  await writeFile(goAfter,'main.go:7:2: error: undefined name\n');
+  const quietNode=cli(goAfter,'--baseline',baseline,'--only','node','--quiet');
+  assert.equal(quietNode.status,0,quietNode.stderr);
+  assert.equal(quietNode.stdout,'');
+  // Local TTY uses the same scoped comparison table without leaking Resolved or null.
+  const env={...process.env};delete env.CI;delete env.GITHUB_ACTIONS;
+  const local=spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent("Object.defineProperty(process.stdout,'isTTY',{value:true})"),
+    'bin/cifuse.js',after,'--baseline',baseline,'--only','python','--local-details'
+  ],{env,encoding:'utf8'});
+  assert.equal(local.status,0,local.stderr);
+  assert.match(local.stdout,/\| New \| Unchanged \|\n[^\n]+\n\| 1 \| 1 \|/);
+  assert.doesNotMatch(local.stdout,/Resolved|\| null \|/);
+});

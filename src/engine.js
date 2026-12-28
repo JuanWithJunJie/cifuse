@@ -574,9 +574,9 @@ function renderReport(report, details, {top, color = false} = {}) {
   const {new: added, resolved, unchanged} = report.summary;
   if (unchanged != null) rows.push(
     pt ? '**Comparação de assinaturas**' : '**Signature comparison**', '',
-    pt ? '| Novas | Resolvidas | Inalteradas |' : '| New | Resolved | Unchanged |',
-    '| ---: | ---: | ---: |',
-    `| ${added} | ${resolved} | ${unchanged} |`, ''
+    ...(resolved == null
+      ? [pt ? '| Novas | Inalteradas |' : '| New | Unchanged |', '| ---: | ---: |', `| ${added} | ${unchanged} |`, '']
+      : [pt ? '| Novas | Resolvidas | Inalteradas |' : '| New | Resolved | Unchanged |', '| ---: | ---: | ---: |', `| ${added} | ${resolved} | ${unchanged} |`, ''])
   );
   const outcomeLabel = outcome => pt ? (outcome==='passed'?'passou':'falhou') : outcome;
   const evidenceLabel = location => `${escapeMd(location.file)}:${location.line}`;
