@@ -8,6 +8,7 @@ import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
 import {phpReader} from './php.js';
 import {dotnetReader} from './dotnet.js';
+import {swiftReader} from './swift.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -155,6 +156,7 @@ const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
 const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
 const cppRule = rules.find(rule => rule.id === 'cpp-compilation');
+const swiftRule = rules.find(rule => rule.id === 'swift-compilation');
 const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
@@ -263,14 +265,14 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
-    const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
-    const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks);
-    let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
+const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
+const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks);
+let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), readSwift=swiftReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();readSwift=swiftReader();}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -305,6 +307,8 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
       // A more specific diagnosis wins, such as a full disk reported by the compiler.
       const cppLine=readCpp(line), cpp=test||docker||go||kotlin||lint||(rule&&!broadRules.includes(rule.id))?undefined:cppLine;
+      const swiftLine=readSwift(line), swift=test||docker||go||kotlin||cpp||lint||(rule&&!broadRules.includes(rule.id))?undefined:swiftLine;
+if(swift?.path){swift.path=redact(swift.path);swift.evidence=redact(swift.evidence);}
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -326,15 +330,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       if(kotlin){rule=kotlinRule;code=null;}
       if(cpp){rule=cppRule;code=null;}
+      if(swift){rule=swiftRule;code=null;}
       if(test)({rule,code}=test);
-      const found=test??kotlin??cpp??lint;
+      const found=test??kotlin??cpp??swift??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=test?test.signature:kotlin||cpp?signatureFor(rule.id,(kotlin??cpp).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin||cpp||swift?signatureFor(rule.id,(kotlin??cpp??swift).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
@@ -360,9 +365,28 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       item.count++;
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
-      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
+      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??cpp?.evidence.length??swift?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
+      if (swift?.path && locationIndex !== undefined) {
+  item.codeLocations ??= [];
+
+  if (
+    item.codeLocations.length < 10 &&
+    !item.codeLocations.some(location =>
+      location.path === swift.path &&
+      location.line === swift.line &&
+      location.column === swift.column
+    )
+  ) {
+    item.codeLocations.push({
+      path: swift.path,
+      line: swift.line,
+      column: swift.column,
+      verified: false
+    });
+  }
+}
       const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }
@@ -424,7 +448,7 @@ function appendEvidence(rows, finding, locations, pt, sourcePath, details, color
   for (const location of finding.codeLocations || []) {
     if (sourcePath && sourcePath !== location.path) continue;
     const verified = location.verified ? (pt ? 'verificado' : 'verified') : (pt ? 'não verificado' : 'unverified');
-    rows.push(`- ${pt ? 'Código' : 'Code'}: ${escapeMd(location.path)}:${location.line} (${verified})${location.url ? ' ' + location.url : ''}`);
+    rows.push(`- ${pt ? 'Código' : 'Code'}: ${escapeMd(location.path)}:${location.line}${location.column ? ':' + location.column : ''} (${verified})${location.url ? ' ' + location.url : ''}`);
     if (details && location.verified)
       for (const line of location.snippet) rows.push(`    ${line.line}: ${terminalText(line.text)}`);
   }
