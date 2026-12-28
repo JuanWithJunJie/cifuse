@@ -11,18 +11,18 @@
 Seu build falhou e você precisa ler erros repetidos, copiar evidências e verificar se a falha já existia. O CIFuse automatiza essa triagem no terminal, no navegador e no resumo do GitHub Actions.
 
 ```sh
-npx --yes github:brunnojob/cifuse#v0.4.0 --demo --lang pt-BR
+npx --yes cifuse --demo --lang pt-BR
 ```
 
-Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o código; a análise não faz requisições de rede.
+Requer Node.js 22+. A instalação baixa o pacote publicado; a análise não faz requisições de rede. A instalação via GitHub (`npx --yes github:brunnojob/cifuse#v0.4.0 --demo --lang pt-BR`) continua disponível como alternativa e requer Git adicionalmente. Veja [docs/PUBLISHING.md](docs/PUBLISHING.md) para o processo de publicação no npm.
 
 Nesta cópia do repositório, execute `node bin/cifuse.js --demo pytest --lang pt-BR` para agrupar duas falhas de teste de um log fictício. Escolha `node`, `pytest`, `go` ou `cargo` após `--demo`, ou omita o nome para usar o exemplo original. Os exemplos funcionam offline, sem instalar as ferramentas simuladas.
 
 Use `node bin/cifuse.js --list-parsers --lang pt-BR` para consultar os IDs das regras de diagnóstico registradas e os IDs dos exemplos disponíveis em `--demo`. Acrescente `--format json` para obter o mesmo catálogo em JSON. O comando é independente: não analisa logs e rejeita opções de análise e de relatório.
 
 ```sh
-npx --yes github:brunnojob/cifuse#v0.4.0 build.log --format json > anterior.json
-npx --yes github:brunnojob/cifuse#v0.4.0 novo.log --baseline anterior.json --fail-on new
+npx --yes cifuse build.log --format json > anterior.json
+npx --yes cifuse novo.log --baseline anterior.json --fail-on new
 ```
 
 Nesta cópia do repositório, `--baseline anterior.json` mostra quantas assinaturas de falha são novas, foram resolvidas ou permanecem inalteradas. Use `--fail-on-new` (equivalente a `--fail-on new`) para que a comparação falhe apenas quando houver assinaturas novas, e não quando uma falha se repetir.
