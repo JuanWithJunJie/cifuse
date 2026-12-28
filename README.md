@@ -65,6 +65,8 @@ Use `--output reports/cifuse.json` to write the report in any `--format` to a fi
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
 
+Add `--quiet` in scripts that only need the exit code, for example `node bin/cifuse.js build.log --quiet --fail-on findings`. When there is nothing to report, it prints no Markdown report and no `--output` confirmation. A report with findings, test observations, validation or repair results is still printed. JSON, JUnit and SARIF output, report files, `--summary` and exit codes do not change. An empty output does not prove a successful build.
+
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.
 
 Try the [GitLab CI](examples/.gitlab-ci.yml), [CircleCI](examples/.circleci/config.yml), [Azure Pipelines](examples/azure-pipelines.yml), [Bitbucket Pipelines](examples/bitbucket-pipelines.yml) or [Buildkite](examples/buildkite.yml) example in a CIFuse checkout. All use `npx --offline --package=.` to run the local CLI on `examples/build.log` and print JSON without a registry download or API key. Replace the sample path with your own job log. In another repository, point `--package` at a local CIFuse checkout.
