@@ -11,7 +11,7 @@ import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MA
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
-              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
+              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--quiet] [--summary] [--copy]
               [--output PATH]
        cifuse --list-parsers [--format json] [--lang en|pt-BR]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
@@ -33,6 +33,8 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
                               Leaves out test names with an address. Does not change --patch files.
                               Common tokens and keys are always masked.
   --no-color                  Disable ANSI colors (also respects NO_COLOR and non-TTY stdout)
+  --quiet                     Print no Markdown report when there is nothing to report.
+                              Other formats, exit codes and errors on stderr do not change.
   --summary                   Append the Markdown report to GITHUB_STEP_SUMMARY when set
   --copy                      Copy the shared Markdown report to the local clipboard
   --output PATH               Write the report to a new UTF-8 file instead of stdout.
@@ -75,7 +77,7 @@ async function main() {
   const args=process.argv.slice(2);
   // The catalog is metadata only: reject scan/repair/threshold options before reading anything.
   if(args.includes('--list-parsers')){listParsers(args);return;}
-  const files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
+  const files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,quiet=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});
@@ -99,6 +101,7 @@ async function main() {
     else if(arg==='--summary')summary=true;
     else if(arg==='--redact')redacted=true;
     else if(arg==='--no-color')noColor=true;
+    else if(arg==='--quiet')quiet=true;
     else if(arg==='--copy')copy=true;
     else if(arg==='--output')outputPath=inputPath(take());
     else if(arg==='--lang')options.lang=take();
@@ -164,11 +167,14 @@ async function main() {
     format==='junit' ? junit(shared,{top}) :
     format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) : markdown(shared,{top,color:useColor});
   const portuguese=shared.lang==='pt-BR';
+  // Machine formats stay valid documents, so --quiet only drops a Markdown report with nothing to report.
+  const silent=quiet&&!shared.summary.resolved&&!shared.findings.length&&!shared.testObservations?.length&&!shared.testObservationsTruncated&&
+    !shared.testChanges?.length&&!shared.validation&&!shared.repair;
   if(outputPath){
     await writeNew(outputPath,output&&output+'\n',[parse(outputPath).root]);
     if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
-    console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
-  }else if(output)console.log(output);
+    if(!silent)console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
+  }else if(output&&!(silent&&(!format||format==='markdown')))console.log(output);
   if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(portuguese
     ? `CIFuse: área de transferência indisponível; o relatório ainda está ${outputPath?'no arquivo de saída':'na saída padrão'}.`
     : `CIFuse: clipboard unavailable; the report is still ${outputPath?'in the output file':'on stdout'}.`);

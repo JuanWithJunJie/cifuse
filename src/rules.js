@@ -21,6 +21,16 @@ export const rules = [
       'Inspecione os erros do compilador Kotlin (arquivo, linha, coluna) e a tarefa compileKotlin que falhou. Reproduza localmente com a mesma tarefa Gradle e versões do Kotlin/JDK.'
     ]
   },
+  // Never matches a line by itself: cpp.js reads the compiler and linker formats.
+  {
+    id:'cpp-compilation',
+    match:/(?!)/,
+    title:['C / C++ compilation failure','Falha de compilação C / C++'],
+    hint:[
+      'Fix the first compiler error of each listed file. For a missing header, check the include paths and development packages. For a linker error, check that the library or object that defines the symbol is linked.',
+      'Corrija o primeiro erro do compilador em cada arquivo listado. Se faltar um header, verifique os caminhos de include e os pacotes de desenvolvimento. Em um erro do linker, verifique se a biblioteca ou o objeto que define o símbolo está sendo vinculado.'
+    ]
+  },
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
   {id:'test-error', match:/(?!)/, title:['Test stopped with an error','Teste interrompido por um erro'], hint:['Open the reported line and read the exception, then run the named test alone. An error during setup or teardown comes from a fixture, not from the test itself.','Abra a linha indicada e leia a exceção; depois execute o teste isoladamente. Um erro no setup ou no teardown vem de uma fixture, não do próprio teste.']},

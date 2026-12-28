@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `--quiet` to suppress empty Markdown reports (#90).
+- Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
+
 ## 0.4.0
 
 - Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).
