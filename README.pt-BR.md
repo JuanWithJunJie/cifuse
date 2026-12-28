@@ -55,11 +55,11 @@ Use `node bin/cifuse.js build.log --copy` para copiar o relatório Markdown comp
 
 Use `--output reports/cifuse.json` para salvar o relatório, em qualquer `--format`, em um arquivo em vez da saída padrão. O arquivo é UTF-8 em qualquer shell, inclusive no Windows PowerShell, onde `>` pode mudar a codificação. Os diretórios ausentes são criados, um arquivo existente nunca é substituído e uma confirmação curta vai para a saída de erro. Não pode ser combinado com `--local-details`.
 
-Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit e SARIF, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
-
 ```sh
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
+
+Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit e SARIF, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
 
 Com `--repo`, o CIFuse inclui o arquivo e a linha quando consegue verificar o local no código. Os diagnósticos sem verificação ainda aparecem como anotações do job.
 

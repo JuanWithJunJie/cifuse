@@ -61,11 +61,11 @@ Run `node bin/cifuse.js build.log --copy` to copy the shared Markdown report to 
 
 Use `--output reports/cifuse.json` to write the report in any `--format` to a file instead of stdout. The file is UTF-8 in every shell, including Windows PowerShell, where `>` can change the encoding. Missing directories are created, an existing file is never replaced, and a short confirmation goes to stderr. It cannot be combined with `--local-details`.
 
-Add `--quiet` in scripts that only need the exit code, for example `node bin/cifuse.js build.log --quiet --fail-on findings`. When there is nothing to report, it prints no Markdown report and no `--output` confirmation. A report with findings, test observations, validation or repair results is still printed. JSON, JUnit and SARIF output, report files, `--summary` and exit codes do not change. An empty output does not prove a successful build.
-
 ```sh
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
+
+Add `--quiet` in scripts that only need the exit code, for example `node bin/cifuse.js build.log --quiet --fail-on findings`. When there is nothing to report, it prints no Markdown report and no `--output` confirmation. A report with findings, test observations, validation or repair results is still printed. JSON, JUnit and SARIF output, report files, `--summary` and exit codes do not change. An empty output does not prove a successful build.
 
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.
 
