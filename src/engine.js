@@ -574,7 +574,7 @@ function renderReport(report, details, {top, color = false} = {}) {
     pt ? '**Comparação de assinaturas**' : '**Signature comparison**', '',
     pt ? '| Novas | Resolvidas | Inalteradas |' : '| New | Resolved | Unchanged |',
     '| ---: | ---: | ---: |',
-    `| ${added} | ${resolved} | ${unchanged} |`, ''
+    `| ${added} | ${resolved ?? "—"} | ${unchanged} |`, ''
   );
   const outcomeLabel = outcome => pt ? (outcome==='passed'?'passou':'falhou') : outcome;
   const evidenceLabel = location => `${escapeMd(location.file)}:${location.line}`;
