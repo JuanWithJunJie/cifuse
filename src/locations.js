@@ -1,4 +1,8 @@
 import {kotlinDiagnostic} from './gradle.js';
+// File-based routers put other characters at the start of a path segment: [slug] and (shop) in
+// Next.js, +page in SvelteKit, $id in Remix. A path never starts right behind one of these.
+const route = String.raw`[\\/](?:[+$]|\[{1,2}[\w.=-]{1,100}\]{1,2}|\([\w.-]{1,100}\)(?=[\w\\/[]))`;
+const sourcePosition = new RegExp(String.raw`File "([^"\n]+)", line (\d+)|(?<![\w@.\/\\-]|${route})((?:[A-Za-z]:[\\/])?(?:${route}|[\w@.\/\\-])+\.[A-Za-z]\w*)(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\))`, 'g');
 export function sourceLocations(text, {relativeOnly = true, diagnosticOnly = false} = {}) {
   const found = [];
   const allowed = path => !relativeOnly || !(path.startsWith('/') || /(?:^|\/)\.{1,2}(?:\/|$)/.test(path) || /^[A-Za-z]:/.test(path));
@@ -11,7 +15,7 @@ export function sourceLocations(text, {relativeOnly = true, diagnosticOnly = fal
   }
   let next=0;
   const addKotlin=({location:{path,line,column}})=>{if(allowed(path))found.push({path,line,column});};
-  for (const match of text.matchAll(/(?:File "([^"\n]+)", line (\d+)|(?<![\w@.\/\\-])((?:[A-Za-z]:[\\/])?[\w@.\/\\-]+\.[A-Za-z][\w]*)(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\)))/g)) {
+  for (const match of text.matchAll(sourcePosition)) {
     while(next<kotlin.length && kotlin[next].end<=match.index)addKotlin(kotlin[next++]);
     if(next<kotlin.length && kotlin[next].start<=match.index)continue;
     const path = (match[1] || match[3]).replaceAll('\\', '/').replace(/^\.\//, '');

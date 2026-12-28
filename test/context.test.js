@@ -7,6 +7,24 @@ test('extracts TS, compiler and Python paths but rejects traversal and absolute 
  assert.deepEqual(sourceLocations('src/a.ts(12,7): error TS2322\nsrc/b.c:4:2: error\nFile "app/main.py", line 8').map(x=>[x.path,x.line,x.column]),[['src/a.ts',12,7],['src/b.c',4,2],['app/main.py',8,null]]);
  assert.deepEqual(sourceLocations('../secret.js:4:2\n/etc/secret.js:4\nC:\\secret.js:4'),[]);
 });
+test('reads the route segments of file-based routers as part of the path', () => {
+  const paths = [
+    'src/app/[slug]/page.tsx', 'src/app/docs/[[...slug]]/page.tsx', 'src/app/(shop)/cart/page.tsx',
+    'src/app/feed/(..)photo/[id]/page.tsx', 'src/pages/[id].test.tsx', 'src/routes/+page.ts',
+    'src/routes/[page=integer]/+page.server.ts', 'app/routes/$id.tsx'
+  ];
+  for (const path of paths) {
+    const report = enrich(scan(`${path}(2,7): error TS2322: bad`), {[path]: 'let a;\nlet b;\n'});
+    assert.deepEqual(report.errorGroups[0].files.map(file => [file.kind, file.path]), [['source', path]]);
+    assert.deepEqual(report.findings[0].codeLocations.map(l => [l.path, l.line, l.column, l.verified]), [[path, 2, 7, true]]);
+    assert.deepEqual(sourceLocations(`${path}:2:7 - error TS2322: bad`).map(l => l.path), [path]);
+  }
+});
+test('brackets and signs outside a route segment do not join a path', () => {
+  const paths = text => sourceLocations(text).map(l => l.path);
+  assert.deepEqual(paths('at run (src/a.ts:3:4)\n[src/b.ts:5:6]\n[web]src/c.ts:7:8\n+src/d.ts:9:1'), ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts']);
+  assert.deepEqual(paths('/work/app/[slug]/page.tsx:4:2\n/work/routes/+page.ts:4:2\n../app/[slug]/page.tsx:4:2'), []);
+});
 test('verifies source snippets, commit links and separate log evidence',()=>{
  const report=enrich(scan('src/a.ts(2,1): error TS2322: bad'),{'src/a.ts':'const a=1;\nconst b: number="bad";\n','package.json':'{"packageManager":"pnpm@10","engines":{"node":">=22"}}'},{repository:'owner/repo',commit:'a'.repeat(40)});
  const f=report.findings[0];assert.equal(f.locations[0].file,'build.log');assert.equal(f.locations[0].line,1);assert.equal(f.codeLocations[0].path,'src/a.ts');assert.equal(f.codeLocations[0].line,2);assert.equal(f.codeLocations[0].verified,true);assert.match(f.codeLocations[0].url,/#L2$/);assert.equal(report.context.packageManager,'pnpm@10');assert.doesNotMatch(markdown(report),/const b/);
