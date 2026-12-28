@@ -4,6 +4,7 @@
 
 - Add `--quiet` to suppress empty Markdown reports (#90).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
+- Do not count the pytest total as another failure when it includes subtests.
 
 ## 0.4.0
 
