@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `--quiet` to print no Markdown report when there is nothing to report (#90).
+
 ## 0.4.0
 
 - Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).

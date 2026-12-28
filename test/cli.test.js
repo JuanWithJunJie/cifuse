@@ -91,6 +91,48 @@ test('--list-parsers lists every registered rule and available demo in text and 
   }
 });
 
+test('--quiet prints nothing for a clean log and keeps findings, machine formats and exit codes',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-quiet-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const clean=join(dir,'clean.log'),failed=join(dir,'failed.log'),saved=join(dir,'saved.md');
+  await writeFile(clean,'setup\nall done\n');
+  await writeFile(failed,'src/a.ts(8,2): error TS2322: Type A is not assignable to B.\n');
+  assert.match(cli(clean).stdout,/failure report/);
+  for(const args of [[],['--format','markdown'],['--lang','pt-BR'],['--fail-on','findings']]){
+    const result=cli(clean,'--quiet',...args);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(result.stdout,'',args.join(' '));
+    assert.equal(result.stderr,'',args.join(' '));
+  }
+  for(const format of ['json','junit','sarif']){
+    const loud=cli(clean,'--format',format),quiet=cli(clean,'--quiet','--format',format);
+    assert.equal(quiet.status,0,quiet.stderr);
+    assert.notEqual(quiet.stdout,'');
+    assert.equal(quiet.stdout,loud.stdout);
+  }
+  const output=cli(clean,'--quiet','--output',saved);
+  assert.equal(output.status,0,output.stderr);
+  assert.equal(output.stdout+output.stderr,'');
+  assert.equal(await readFile(saved,'utf8'),cli(clean).stdout);
+  const loud=cli(failed,'--fail-on','findings'),quiet=cli(failed,'--quiet','--fail-on','findings');
+  assert.equal(quiet.status,1);
+  assert.equal(quiet.stdout,loud.stdout);
+  const missing=cli(join(dir,'missing.log'),'--quiet');
+  assert.equal(missing.status,2);
+  assert.match(missing.stderr,/^CIFuse: /);
+});
+
+test('--quiet still prints a failed validation of a log without findings',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-quiet-validate-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const log=join(dir,'clean.log');
+  await writeFile(log,'all done\n');
+  assert.equal(spawnSync('git',['init','-q',dir]).status,0);
+  const result=cli(log,'--quiet','--repo',dir,'--validate',JSON.stringify([process.execPath,'-e','process.exit(1)']));
+  assert.equal(result.status,1,result.stderr);
+  assert.match(result.stdout,/## Validation/);
+});
+
 test('--list-parsers cannot silently ignore scan or side-effect options',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'cifuse-parser-list-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
