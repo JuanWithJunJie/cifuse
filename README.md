@@ -19,7 +19,7 @@ A failed build often means scrolling through the same errors, copying evidence i
 Run the bundled example with Node.js 22+ and Git:
 
 ```sh
-npx --yes github:brunnojob/cifuse#v0.3.0 --demo
+npx --yes github:brunnojob/cifuse#v0.4.0 --demo
 ```
 
 Requires Node.js 22+ and Git for the GitHub install. The initial install downloads source; local log analysis makes no network requests. Optional GitHub imports use the API. No npm registry release is required.
@@ -27,8 +27,8 @@ Requires Node.js 22+ and Git for the GitHub install. The initial install downloa
 In this checkout, run `node bin/cifuse.js --demo pytest` to group two failing tests from a synthetic log. Choose `node`, `pytest`, `go` or `cargo` after `--demo`, or omit the name for the original mixed build. These samples run offline and don't require the selected toolchain.
 
 ```sh
-npx --yes github:brunnojob/cifuse#v0.3.0 build.log --format json > report.json
-npx --yes github:brunnojob/cifuse#v0.3.0 next.log --baseline report.json --fail-on new
+npx --yes github:brunnojob/cifuse#v0.4.0 build.log --format json > report.json
+npx --yes github:brunnojob/cifuse#v0.4.0 next.log --baseline report.json --fail-on new
 ```
 
 In this checkout, `--baseline report.json` shows how many distinct failure signatures are new, resolved or unchanged. Use `--fail-on-new` (the same as `--fail-on new`) to fail the comparison only for new signatures, not for repeated occurrences.

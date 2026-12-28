@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+## 0.4.0
+
 - Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).
 - Report each failing pytest test once, with its file, line and error, and group failures by exception type (#50).
 - Group Go compiler errors, failed tests and panics with their file, line, test name and package (#49).
+
+- Add an offline parser and demo catalog, color controls, and an output-file option.
+- Recognize Docker build and Kotlin/Gradle compiler failures and retain file-based router paths.
+- Add offline sample presets and share sanitized Workbench reports through a URL fragment.
+- Add Azure Pipelines, Bitbucket Pipelines and Buildkite examples.
 
 ## 0.3.0
 
