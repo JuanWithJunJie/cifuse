@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Group GCC and Clang compiler errors and linker errors by message, with the affected files (#81).
 - Add `--format sarif` to export error groups as SARIF 2.1.0 (#54).
 - Report each failing pytest test once, with its file, line and error, and group failures by exception type (#50).
 - Group Go compiler errors, failed tests and panics with their file, line, test name and package (#49).

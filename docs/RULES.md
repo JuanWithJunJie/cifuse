@@ -7,6 +7,7 @@
 | missing-module | ModuleNotFoundError, Cannot find module |
 | type-error | TS2322, Rust error[E0308], Clippy lints |
 | maven-compilation | `[ERROR] COMPILATION ERROR`, Maven compiler goal with `Compilation failure`. A `BUILD FAILURE` footer alone provides no compiler evidence. |
+| cpp-compilation | `src/a.cpp:3:5: error: …` from GCC or Clang, `undefined reference to …`, `ld: cannot find -lfoo` |
 | test-failure | AssertionError, FAIL test/path |
 | test-error | pytest `E   KeyError: 'total'` below the heading of a failing test |
 | permission-denied | EACCES, Permission denied |
@@ -46,6 +47,13 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - Each `--- FAIL:` is a `test-failure` with the test name, its first message and the package. The message is read with and without `-v`, also from testify. A test that has failing subtests is reported through them. Go prints only the file name in a test message, so the path has no folder.
 - A panic needs its goroutine trace. The reported place is the first frame outside the Go runtime and `testing`. `panic: test timed out` stays a `timeout`.
 - The closing `FAIL package 0.004s` line is skipped when a failure of that package was reported. In a baseline from an older version, that line stands for the first failure of the package.
+
+## C and C++ coverage
+
+- GCC and Clang `error:` and `fatal error:` lines are read with their file, line and column. Warnings and notes are skipped.
+- Linker errors are read from GNU ld, gold, LLD and Apple ld: undefined symbols, multiple definitions and missing libraries.
+- Findings are grouped by message, so one missing header or symbol is one finding with every file that reports it.
+- Closing lines such as `collect2: error: ld returned 1 exit status` stay a `generic-error`. MSVC output and source paths with spaces are not read by this rule.
 
 ## Lint coverage
 

@@ -5,6 +5,7 @@ import {dockerReader} from './docker.js';
 import {pytestReader} from './pytest.js';
 import {goReader} from './go.js';
 import {kotlinReader} from './kotlin.js';
+import {cppReader} from './cpp.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -145,6 +146,7 @@ const compilerRule = rules.find(rule => rule.id === 'type-error');
 const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
 const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
+const cppRule = rules.find(rule => rule.id === 'cpp-compilation');
 const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
@@ -253,12 +255,12 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
-    let readDocker=dockerReader(), readKotlin=kotlinReader(), dockerStream='';
+    let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -291,6 +293,8 @@ export function analyze(sources, {lang='en', baseline}={}) {
       const docker=test?undefined:dockerLine;
       const kotlin=test||docker||go?undefined:readKotlin(line);
       if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
+      // A more specific diagnosis wins, such as a full disk reported by the compiler.
+      const cppLine=readCpp(line), cpp=test||docker||go||kotlin||lint||(rule&&!broadRules.includes(rule.id))?undefined:cppLine;
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -311,15 +315,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
         lint=go;
       }
       if(kotlin){rule=kotlinRule;code=null;}
+      if(cpp){rule=cppRule;code=null;}
       if(test)({rule,code}=test);
-      const found=test??kotlin??lint;
+      const found=test??kotlin??cpp??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=test?test.signature:kotlin?signatureFor(rule.id,kotlin.detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin||cpp?signatureFor(rule.id,(kotlin??cpp).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
