@@ -51,6 +51,8 @@ Use `node bin/cifuse.js build.log --format junit > report.xml` para painéis de 
 
 Use `node bin/cifuse.js build.log --format sarif > report.sarif` para editores e o code scanning do GitHub. O relatório segue o SARIF 2.1.0, com um resultado por grupo de erro exibido e arquivo. Cada resultado aponta para a primeira linha que o log indica no arquivo de código e lista as demais como localizações relacionadas. Quando o log não indica um arquivo de código, aponta para a linha do log. Os trechos brutos são omitidos.
 
+Use `node bin/cifuse.js build.log --format csv > report.csv` para planilhas e ferramentas de BI. O relatório segue a RFC 4180, com as colunas `signature,tool,severity,count,location,sample` e uma linha por grupo de erro exibido, arquivo e assinatura. `tool` é o ID da regra listado por `--list-parsers`, `severity` é sempre `error` e `sample` é o código e o título do grupo, não uma linha bruta do log. `location` é o arquivo de código indicado pelo log ou, na falta dele, o arquivo de log e a linha em que a assinatura aparece pela primeira vez. O arquivo é UTF-8 sem marca de ordem de bytes. Uma célula que começa com `=`, `+`, `-`, `@`, tabulação ou retorno de carro recebe um apóstrofo inicial, para que a planilha não a execute como fórmula. Um log sem sinais gera somente a linha de cabeçalho.
+
 Use `node bin/cifuse.js build.log --copy` para copiar o relatório Markdown compartilhável para a área de transferência local. Usa `pbcopy` (macOS), `clip.exe` (Windows) ou `wl-copy`, `xclip`, `xsel` (Linux) quando disponíveis. Nunca copia trechos locais de logs ou código, mesmo com `--local-details`. O formato da saída padrão e o código de saída não mudam; a indisponibilidade da área de transferência é informada na saída de erro. Revise os caminhos e demais metadados antes de compartilhar.
 
 Use `--output reports/cifuse.json` para salvar o relatório, em qualquer `--format`, em um arquivo em vez da saída padrão. O arquivo é UTF-8 em qualquer shell, inclusive no Windows PowerShell, onde `>` pode mudar a codificação. Os diretórios ausentes são criados, um arquivo existente nunca é substituído e uma confirmação curta vai para a saída de erro. Não pode ser combinado com `--local-details`.
@@ -59,7 +61,7 @@ Use `--output reports/cifuse.json` para salvar o relatório, em qualquer `--form
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
 
-Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit e SARIF, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
+Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit, SARIF e CSV, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
 
 Com `--repo`, o CIFuse inclui o arquivo e a linha quando consegue verificar o local no código. Os diagnósticos sem verificação ainda aparecem como anotações do job.
 

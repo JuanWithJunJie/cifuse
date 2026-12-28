@@ -7,10 +7,10 @@ import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
 import packageMetadata from '../package.json' with {type:'json'};
 import {rules} from '../src/rules.js';
-import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
+import {analyze,annotations,csv,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
-Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
+Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif|csv | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--quiet] [--summary] [--copy]
               [--output PATH]
        cifuse --list-parsers [--format json] [--lang en|pt-BR]
@@ -28,6 +28,8 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
   --format sarif              Print SARIF 2.1.0 with one result per error group and file
+  --format csv                Print RFC 4180 CSV with one row per error group, file and signature:
+                              signature,tool,severity,count,location,sample
   --top N                     Show only the top N highest-count failure groups
   --redact                    Also mask email addresses and temporary AWS key IDs in the report.
                               Leaves out test names with an address. Does not change --patch files.
@@ -119,7 +121,7 @@ async function main() {
   if(localDetails && (format || !process.stdout.isTTY || process.env.CI || process.env.GITHUB_ACTIONS))
     throw Error('--local-details requires a local interactive terminal without --format or CI');
   if(localDetails&&outputPath)throw Error('--local-details cannot be combined with --output');
-  if(format && !['json','markdown','github','junit','sarif'].includes(format))throw Error('Format must be json, markdown, github, junit or sarif');
+  if(format && !['json','markdown','github','junit','sarif','csv'].includes(format))throw Error('Format must be json, markdown, github, junit, sarif or csv');
   if(top!==undefined){
     if(!/^[1-9]\d*$/.test(top)||!Number.isSafeInteger(Number(top)))throw Error('--top must be a positive integer');
     top=Number(top);
@@ -165,16 +167,19 @@ async function main() {
   const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
     format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
     format==='junit' ? junit(shared,{top}) :
-    format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) : markdown(shared,{top,color:useColor});
+    format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) :
+    format==='csv' ? csv(shared,{top}) : markdown(shared,{top,color:useColor});
+  // RFC 4180 ends every record, the last one included, with CRLF.
+  const ending=format==='csv'?'\r\n':'\n';
   const portuguese=shared.lang==='pt-BR';
   // Machine formats stay valid documents, so --quiet only drops a Markdown report with nothing to report.
   const silent=quiet&&!shared.summary.resolved&&!shared.findings.length&&!shared.testObservations?.length&&!shared.testObservationsTruncated&&
     !shared.testChanges?.length&&!shared.validation&&!shared.repair;
   if(outputPath){
-    await writeNew(outputPath,output&&output+'\n',[parse(outputPath).root]);
+    await writeNew(outputPath,output&&output+ending,[parse(outputPath).root]);
     if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
     if(!silent)console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
-  }else if(output&&!(silent&&(!format||format==='markdown')))console.log(output);
+  }else if(output&&!(silent&&(!format||format==='markdown')))process.stdout.write(output+ending);
   if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(portuguese
     ? `CIFuse: área de transferência indisponível; o relatório ainda está ${outputPath?'no arquivo de saída':'na saída padrão'}.`
     : `CIFuse: clipboard unavailable; the report is still ${outputPath?'in the output file':'on stdout'}.`);

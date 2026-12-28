@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add `--quiet` to suppress empty Markdown reports (#90).
+- Add `--format csv` to export error groups as RFC 4180 CSV for spreadsheets (#88).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
 
 ## 0.4.0

@@ -522,6 +522,31 @@ export function sarif(report, {top} = {}) {
     }]
   };
 }
+// RFC 4180: a cell with a comma, a quote or a line break is quoted, and its quotes are doubled.
+// A semicolon is quoted too, because some spreadsheet locales split cells on it.
+// A spreadsheet runs a cell that starts with =, +, -, @, a tab or a carriage return as a formula,
+// so such a cell gets a leading apostrophe.
+const csvCell = value => {
+  const text = String(value).toWellFormed().replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
+  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+  return /[",;\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
+};
+/** RFC 4180 CSV with one row per error group, file and signature. */
+export function csv(report, {top} = {}) {
+  const rows = [['signature', 'tool', 'severity', 'count', 'location', 'sample']];
+  for (const group of limitGroups(report.errorGroups, top).groups) {
+    const sample = group.code ? `${group.code} · ${group.title}` : group.title;
+    for (const file of group.files) {
+      for (const entry of file.findings) {
+        // One signature can cover several lines of a source file, so only a log location has a line.
+        // The line is added after redacting, or a name such as secret.log would hide it.
+        const location = redact(file.path) + (file.kind === 'log' ? ':' + entry.firstLocation.line : '');
+        rows.push([entry.signature, group.rule, 'error', entry.count, location, redact(sample)]);
+      }
+    }
+  }
+  return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+}
 export function annotations(report, {top} = {}) {
   const pt = report.lang === 'pt-BR';
   const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
