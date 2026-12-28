@@ -6,12 +6,14 @@ import {copyMarkdown} from '../src/clipboard.js';
 import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
 import packageMetadata from '../package.json' with {type:'json'};
+import {rules} from '../src/rules.js';
 import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
               [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
               [--output PATH]
+       cifuse --list-parsers [--format json] [--lang en|pt-BR]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
   gh run view ID --log-failed | cifuse scan -
@@ -19,6 +21,7 @@ Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 s
                               Use ./scan for a log file named scan.
   cifuse scan -               Read a GitHub CLI log from stdin, when no local file is named scan.
                               Pipe gh run view ID --log-failed into this command.
+  --list-parsers              List registered diagnostic rule IDs and bundled demo IDs (no analysis)
   --local-details             Show filtered log and source excerpts on a local TTY only.
                               Cannot be redirected, used in CI or combined with --format or --output.
 Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the rule title only.
@@ -42,8 +45,37 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --fix --patch PATH          Reproduce, repair and validate in temporary worktree
   --open-pr                   Push validated repair and open PR (git/gh auth required)
 Validation executes project code. Only use trusted repositories and commands.`;
+function listParsers(args) {
+  const portuguese=args.some((arg,i)=>arg==='--lang'&&args[i+1]==='pt-BR');
+  const invalid=()=>{throw Error(portuguese
+    ? '--list-parsers aceita somente --format json e --lang en|pt-BR'
+    : '--list-parsers accepts only --format json and --lang en|pt-BR');};
+  const seen=new Set();
+  let json=false,locale=0;
+  for(let i=0;i<args.length;i++){
+    const arg=args[i];
+    if(seen.has(arg))invalid();
+    seen.add(arg);
+    if(arg==='--list-parsers')continue;
+    if(arg==='--format'&&args[i+1]==='json'){json=true;i++;}
+    else if(arg==='--lang'&&['en','pt-BR'].includes(args[i+1])){locale=args[++i]==='pt-BR'?1:0;}
+    else invalid();
+  }
+  const parsers=rules.map(({id,title})=>({id,title:title[locale]}));
+  if(json)console.log(JSON.stringify({parsers,demos:demoStacks},null,2));
+  else console.log([
+    locale?'Regras de diagnóstico registradas:':'Registered diagnostic rules:',
+    ...parsers.map(({id,title})=>id+' — '+title),
+    '',
+    locale?'Demonstrações disponíveis (--demo):':'Available demos (--demo):',
+    ...demoStacks
+  ].join('\n'));
+}
 async function main() {
-  const args=process.argv.slice(2), files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
+  const args=process.argv.slice(2);
+  // The catalog is metadata only: reject scan/repair/threshold options before reading anything.
+  if(args.includes('--list-parsers')){listParsers(args);return;}
+  const files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});

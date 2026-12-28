@@ -18,6 +18,8 @@ Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o 
 
 Nesta cópia do repositório, execute `node bin/cifuse.js --demo pytest --lang pt-BR` para agrupar duas falhas de teste de um log fictício. Escolha `node`, `pytest`, `go` ou `cargo` após `--demo`, ou omita o nome para usar o exemplo original. Os exemplos funcionam offline, sem instalar as ferramentas simuladas.
 
+Use `node bin/cifuse.js --list-parsers --lang pt-BR` para consultar os IDs das regras de diagnóstico registradas e os IDs dos exemplos disponíveis em `--demo`. Acrescente `--format json` para obter o mesmo catálogo em JSON. O comando é independente: não analisa logs e rejeita opções de análise e de relatório.
+
 ```sh
 npx --yes github:brunnojob/cifuse#v0.3.0 build.log --format json > anterior.json
 npx --yes github:brunnojob/cifuse#v0.3.0 novo.log --baseline anterior.json --fail-on new
@@ -59,7 +61,7 @@ node bin/cifuse.js build.log --format json --output reports/cifuse.json
 
 Com `--repo`, o CIFuse inclui o arquivo e a linha quando consegue verificar o local no código. Os diagnósticos sem verificação ainda aparecem como anotações do job.
 
-Experimente os exemplos de [GitLab CI](examples/.gitlab-ci.yml) e [CircleCI](examples/.circleci/config.yml) em uma cópia local do CIFuse. Ambos usam `npx --offline --package=.` para executar a CLI local com `examples/build.log` e imprimir JSON sem baixar pacotes do registro nem usar uma chave de API. Substitua o caminho de exemplo pelo log do seu job. Em outro repositório, indique em `--package` o caminho para uma cópia local do CIFuse.
+Experimente os exemplos de [GitLab CI](examples/.gitlab-ci.yml), [CircleCI](examples/.circleci/config.yml), [Azure Pipelines](examples/azure-pipelines.yml), [Bitbucket Pipelines](examples/bitbucket-pipelines.yml) e [Buildkite](examples/buildkite.yml) em uma cópia local do CIFuse. Todos usam `npx --offline --package=.` para executar a CLI local com `examples/build.log` e imprimir JSON sem baixar pacotes do registro nem usar uma chave de API. Substitua o caminho de exemplo pelo log do seu job. Em outro repositório, indique em `--package` o caminho para uma cópia local do CIFuse.
 
 Envie os logs de jobs com falha direto do GitHub CLI, sem arquivo temporário:
 

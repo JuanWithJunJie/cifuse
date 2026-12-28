@@ -67,7 +67,7 @@ node bin/cifuse.js build.log --format json --output reports/cifuse.json
 
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.
 
-Try the [GitLab CI](examples/.gitlab-ci.yml) or [CircleCI](examples/.circleci/config.yml) example in a CIFuse checkout. Both use `npx --offline --package=.` to run the local CLI on `examples/build.log` and print JSON without a registry download or API key. Replace the sample path with your own job log. In another repository, point `--package` at a local CIFuse checkout.
+Try the [GitLab CI](examples/.gitlab-ci.yml), [CircleCI](examples/.circleci/config.yml), [Azure Pipelines](examples/azure-pipelines.yml), [Bitbucket Pipelines](examples/bitbucket-pipelines.yml) or [Buildkite](examples/buildkite.yml) example in a CIFuse checkout. All use `npx --offline --package=.` to run the local CLI on `examples/build.log` and print JSON without a registry download or API key. Replace the sample path with your own job log. In another repository, point `--package` at a local CIFuse checkout.
 
 Pipe failed job logs straight from the GitHub CLI, without a temporary file:
 
@@ -199,6 +199,8 @@ node bin/cifuse.js build.log another.log --lang pt-BR
 cat build.log | node bin/cifuse.js - --format json
 node bin/cifuse.js build.log --fail-on findings
 ```
+
+Use `node bin/cifuse.js --list-parsers` to discover registered diagnostic rule IDs and available `--demo` sample IDs. Add `--format json` for the same catalog as JSON, or `--lang pt-BR` for Portuguese titles. This standalone command does not scan any logs and rejects scan and other report options.
 
 Exit codes: **0** analysis completed, **1** selected threshold matched, **2** invalid arguments or input. Default behavior is reporting only. Explicit validation or repair returns 1 if validation fails or the repair is not validated. Limits: 100 files / 5 MiB combined, with context retained for up to 10 locations per signature. File counts include every occurrence. Analysis uses in-memory text logs, not ZIP archives. Large or compressed logs must be split or decoded first.
 

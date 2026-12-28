@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {analyze,annotations,junit,markdown,supportsColor} from '../src/engine.js';
+import {rules} from '../src/rules.js';
 const cli=(...args)=>spawnSync(process.execPath,['bin/cifuse.js',...args],{encoding:'utf8'});
 test('local TTY distinguishes TS2322 messages at one position while exports stay private',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'cifuse-local-'));
@@ -74,6 +75,41 @@ test('--redact masks addresses in every output and keeps lines, files and baseli
   const baseline=join(dir,'base.json');await writeFile(baseline,JSON.stringify(masked));
   assert.equal(run('--baseline',baseline,'--fail-on','new').status,0);
 });
+test('--list-parsers lists every registered rule and available demo in text and JSON',async()=>{
+  for(const [lang,locale] of [['en',0],['pt-BR',1]]){
+    const text=cli('--list-parsers','--lang',lang);
+    assert.equal(text.status,0,text.stderr);
+    assert.equal(text.stderr,'');
+    const json=cli('--format','json','--list-parsers','--lang',lang);
+    assert.equal(json.status,0,json.stderr);
+    assert.equal(json.stderr,'');
+    const catalog=JSON.parse(json.stdout);
+    assert.deepEqual(catalog.parsers,rules.map(({id,title})=>({id,title:title[locale]})));
+    assert.deepEqual([...catalog.demos].sort(),(await readdir('examples/demos')).map(file=>file.replace(/\.txt$/,'')).sort());
+    for(const {id,title} of catalog.parsers)assert.ok(text.stdout.includes(id+' — '+title));
+    for(const id of catalog.demos)assert.ok(text.stdout.includes(id));
+  }
+});
+
+test('--list-parsers cannot silently ignore scan or side-effect options',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cifuse-parser-list-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const output=join(dir,'report.json');
+  for(const args of [
+    ['--demo'],['-'],['examples/build.log'],['scan'],['--fail-on','findings'],['--fail-on-new'],
+    ['--baseline','missing.json'],['--output',output],['--summary'],['--copy'],
+    ['--repo',dir],['--validate','["node","--version"]'],['--fix'],['--open-pr'],
+    ['--github-run','invalid-run'],['--local-details'],['--format','sarif'],['--lang','xx'],
+  ]){
+    const result=cli('--list-parsers',...args);
+    assert.equal(result.status,2,args.join(' '));
+    assert.equal(result.stdout,'');
+    assert.match(result.stderr,/CIFuse: .*--list-parsers/);
+  }
+  assert.deepEqual(await readdir(dir),[]);
+  assert.equal(cli('--demo','--fail-on','findings').status,1);
+});
+
 test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,8);});
 for(const [stack,signatures,groups] of [
   ['node',2,[['ERR_MODULE_NOT_FOUND',2],['test-failure',1]]],
