@@ -6,6 +6,7 @@ import {pytestReader} from './pytest.js';
 import {goReader} from './go.js';
 import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
+import {helmDiagnostic} from './helm.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -147,6 +148,7 @@ const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
 const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
 const cppRule = rules.find(rule => rule.id === 'cpp-compilation');
+const helmRule = rules.find(rule => rule.id === 'helm-kubernetes-validation');
 const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
@@ -295,6 +297,24 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
       // A more specific diagnosis wins, such as a full disk reported by the compiler.
       const cppLine=readCpp(line), cpp=test||docker||go||kotlin||lint||(rule&&!broadRules.includes(rule.id))?undefined:cppLine;
+      const helm=test||docker||go||kotlin||cpp||lint||(rule&&!broadRules.includes(rule.id))?undefined:helmDiagnostic(line);
+      // Helm's schema header is identical for every failure. Include the
+      // following chart and bullet diagnostics (bounded, within this stream)
+      // so different schema failures are not all collapsed into one finding.
+      if(helm?.schema){
+        const details=[];
+        for(let j=i+1;j<Math.min(i+31,all.length);j++){
+          if((ghColumns.exec(all[j])?.[0]??'')!==prefix)break;
+          const next=clean(all[j]);
+          if(!/^(?:[\w.-]+:|-[ \t]+\S.*)$/.test(next))break;
+          if(details.join('\n').length+next.length>1000)break;
+          details.push(next);
+        }
+        if(details.length){
+          helm.detail += '\n'+details.join('\n');
+          helm.evidence = helm.detail;
+        }
+      }
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -316,15 +336,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       if(kotlin){rule=kotlinRule;code=null;}
       if(cpp){rule=cppRule;code=null;}
+      if(helm){rule=helmRule;code=null;}
       if(test)({rule,code}=test);
-      const found=test??kotlin??cpp??lint;
+      const found=test??kotlin??cpp??helm??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=test?test.signature:kotlin||cpp?signatureFor(rule.id,(kotlin??cpp).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin||cpp?signatureFor(rule.id,(kotlin??cpp).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):helm?signatureFor(`${rule.id}:${helm.path??''}`,helm.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
@@ -350,7 +371,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       item.count++;
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
-      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
+      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??helm?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
       if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
       const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
