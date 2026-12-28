@@ -4,6 +4,7 @@
 
 - Add `--quiet` to suppress empty Markdown reports (#90).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
+- Read GitLab job logs with timestamps, so that they give the same groups as the plain output.
 
 ## 0.4.0
 

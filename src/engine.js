@@ -52,10 +52,14 @@ export function redactReport(value) {
 // GitHub CLI logs prefix lines with job, step and a UTC timestamp. Keep the
 // original redacted signature available for comparing pre-normalization reports.
 const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z(?:\s|$))/;
+// GitLab job logs start each line with a UTC timestamp, a stream number, O or E for the
+// output it came from, and "+" when the line continues the one before.
+const gitlabHeader = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z [\da-f]{2}[EO][ +]/;
+const unwrap = line => line.replace(ghColumns, '').replace(gitlabHeader, '');
 const legacyKeys = new WeakMap();
 const dropTimestamp = text => text.replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
 const cleanTimestamp = line => dropTimestamp(redact(line));
-const clean = line => cleanTimestamp(line.replace(ghColumns, ''));
+const clean = line => cleanTimestamp(unwrap(line));
 const signatureFor = (rule, cleanLine) =>
   rule + ':' + cleanLine.replace(/\b\d+(?:\.\d+)?(?:ms|s|m)?\b/g, '#').replace(/\s+/g, ' ').toLowerCase();
 
@@ -259,7 +263,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const php=phpReader(all,{clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''});
     let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
-      const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
+      const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=unwrap(raw);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
       if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();}
@@ -354,7 +358,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
       if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
-      if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
+      if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(unwrap(x)).slice(0,1200))});
       const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }

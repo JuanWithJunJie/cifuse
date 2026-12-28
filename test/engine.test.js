@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport} from '../src/engine.js';
 import {enrich} from '../src/context.js';
 import {rules} from '../src/rules.js';
@@ -265,6 +267,33 @@ test('wrapped GitHub logs still compare with raw and hashed pre-normalization ba
     assert.deepEqual([shared.summary.new,shared.summary.resolved,shared.summary.unchanged], [1,1,1]);
     assert.deepEqual(shared.findings.map(({status,count}) => [status,count]), [['existing',2],['new',1]]);
     assert.doesNotMatch(JSON.stringify(shared), /linux-test|windows-test/);
+  }
+});
+
+const gitlab = text => text.split('\n').map((line, i) =>
+  `2026-12-27T10:00:${String(i % 60).padStart(2, '0')}.123456Z ${i % 2 ? '01E' : '00O'} ${line}`).join('\n');
+
+test('GitLab job log timestamps do not change the report', () => {
+  for (const name of ['cargo', 'go', 'lint', 'pytest']) {
+    const plain = readFileSync(new URL(`./fixtures/${name}-failures.txt`, import.meta.url), 'utf8');
+    assert.deepEqual(scan(gitlab(plain)), scan(plain), name);
+  }
+});
+
+test('only a complete GitLab line header is removed', () => {
+  const evidence = text => scan(text).findings.map(f => f.evidence);
+  assert.deepEqual(evidence('2026-12-27T10:00:00.123456Z 0fE+Error: bad'), ['Error: bad']);
+  assert.deepEqual(evidence('2026-12-27T10:00:00.123456Z 01X Error: bad'), ['01X Error: bad']);
+  assert.deepEqual(evidence('01O Error: bad'), ['01O Error: bad']);
+});
+
+test('a baseline that kept the GitLab stream still matches', async () => {
+  const line = '2026-12-27T10:00:00.123456Z 01O Error: bad', old = 'generic-error:01o error: bad';
+  const hash = 'sha256:' + createHash('sha256').update(old).digest('hex');
+  for (const signature of [old, hash]) {
+    const baseline = {schemaVersion: 1, findings: [{signature}]};
+    const {summary} = await exportReport(scan(line, {baseline}), baseline);
+    assert.deepEqual([summary.new, summary.resolved, summary.unchanged], [0, 0, 1]);
   }
 });
 
