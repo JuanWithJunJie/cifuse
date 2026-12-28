@@ -1,0 +1,62 @@
+diff --git a/README.md b/README.md
+index e661bd5879301672294681ffa958b896cd3fee67..ac834517b521b1649df8f90f015f6f6fe1dad008 100644
+--- a/README.md
++++ b/README.md
+@@ -57,7 +57,7 @@ Run `node bin/cifuse.js build.log --format junit > report.xml` for CI dashboards
+ 
+ Run `node bin/cifuse.js build.log --format sarif > report.sarif` for editors and GitHub code scanning. This produces SARIF 2.1.0 with one result per displayed error group and file. A result points to the first line that the log names in a source file and lists the others as related locations. When the log names no source file, it points to the log line. Raw excerpts are omitted.
+ 
+-Run `node bin/cifuse.js build.log --format csv > report.csv` for spreadsheets and BI tools. This produces RFC 4180 CSV with the columns `signature,tool,severity,count,location,sample` and one row per displayed error group, file and signature. `tool` is the rule ID from `--list-parsers`, `severity` is always `error`, and `sample` is the group's code and title, not a raw log line. `location` is the source file that the log names, or else the log file and the line where the signature first appears. The file is UTF-8 without a byte order mark. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe, so a spreadsheet does not run it as a formula. A log without findings produces the header row only.
++Run `node bin/cifuse.js build.log --format csv > report.csv` for spreadsheets and BI tools. This produces RFC 4180 CSV with the columns `signature,tool,severity,count,location,sample` and one row per displayed error group, file and signature. `tool` is the rule ID from `--list-parsers`, `severity` is always `error`, and `sample` is the group's code and title, not a raw log line. `location` is the source file that the log names, or else the log file and the line where the signature first appears. The file is UTF-8 without a byte order mark. A cell that starts with `=`, `+`, `-`, `@`, a tab or a line break, or has whitespace before a formula marker, gets a leading apostrophe, so a spreadsheet does not run it as a formula. A log without findings produces the header row only.
+ 
+ Run `node bin/cifuse.js build.log --copy` to copy the shared Markdown report to your local clipboard. It uses `pbcopy` (macOS), `clip.exe` (Windows), or `wl-copy`, `xclip`, `xsel` (Linux) when available. It never copies local log or source excerpts, even with `--local-details`. The normal stdout format and exit code do not change; an unavailable clipboard is reported on stderr. Review paths and other metadata before sharing.
+ 
+diff --git a/README.pt-BR.md b/README.pt-BR.md
+index 5fa2c40932bfc03f0c576a97d4c963a5412ad850..b96c1338641f290ec2241dbed96958f7589d7518 100644
+--- a/README.pt-BR.md
++++ b/README.pt-BR.md
+@@ -51,7 +51,7 @@ Use `node bin/cifuse.js build.log --format junit > report.xml` para painéis de
+ 
+ Use `node bin/cifuse.js build.log --format sarif > report.sarif` para editores e o code scanning do GitHub. O relatório segue o SARIF 2.1.0, com um resultado por grupo de erro exibido e arquivo. Cada resultado aponta para a primeira linha que o log indica no arquivo de código e lista as demais como localizações relacionadas. Quando o log não indica um arquivo de código, aponta para a linha do log. Os trechos brutos são omitidos.
+ 
+-Use `node bin/cifuse.js build.log --format csv > report.csv` para planilhas e ferramentas de BI. O relatório segue a RFC 4180, com as colunas `signature,tool,severity,count,location,sample` e uma linha por grupo de erro exibido, arquivo e assinatura. `tool` é o ID da regra listado por `--list-parsers`, `severity` é sempre `error` e `sample` é o código e o título do grupo, não uma linha bruta do log. `location` é o arquivo de código indicado pelo log ou, na falta dele, o arquivo de log e a linha em que a assinatura aparece pela primeira vez. O arquivo é UTF-8 sem marca de ordem de bytes. Uma célula que começa com `=`, `+`, `-`, `@`, tabulação ou retorno de carro recebe um apóstrofo inicial, para que a planilha não a execute como fórmula. Um log sem sinais gera somente a linha de cabeçalho.
++Use `node bin/cifuse.js build.log --format csv > report.csv` para planilhas e ferramentas de BI. O relatório segue a RFC 4180, com as colunas `signature,tool,severity,count,location,sample` e uma linha por grupo de erro exibido, arquivo e assinatura. `tool` é o ID da regra listado por `--list-parsers`, `severity` é sempre `error` e `sample` é o código e o título do grupo, não uma linha bruta do log. `location` é o arquivo de código indicado pelo log ou, na falta dele, o arquivo de log e a linha em que a assinatura aparece pela primeira vez. O arquivo é UTF-8 sem marca de ordem de bytes. Uma célula que começa com `=`, `+`, `-`, `@`, tabulação ou quebra de linha, ou contém espaço em branco antes de um marcador de fórmula, recebe um apóstrofo inicial, para que a planilha não a execute como fórmula. Um log sem sinais gera somente a linha de cabeçalho.
+ 
+ Use `node bin/cifuse.js build.log --copy` para copiar o relatório Markdown compartilhável para a área de transferência local. Usa `pbcopy` (macOS), `clip.exe` (Windows) ou `wl-copy`, `xclip`, `xsel` (Linux) quando disponíveis. Nunca copia trechos locais de logs ou código, mesmo com `--local-details`. O formato da saída padrão e o código de saída não mudam; a indisponibilidade da área de transferência é informada na saída de erro. Revise os caminhos e demais metadados antes de compartilhar.
+ 
+diff --git a/src/engine.js b/src/engine.js
+index 4ce71537d9e4d1257145eaa07c014bf160ac7519..7c81ab1376bc83c4f7846033a34ce42a7d36ddb9 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -524,11 +524,10 @@ export function sarif(report, {top} = {}) {
+ }
+ // RFC 4180: a cell with a comma, a quote or a line break is quoted, and its quotes are doubled.
+ // A semicolon is quoted too, because some spreadsheet locales split cells on it.
+-// A spreadsheet runs a cell that starts with =, +, -, @, a tab or a carriage return as a formula,
+-// so such a cell gets a leading apostrophe.
++// Keep formula-like text literal even when a spreadsheet trims leading whitespace.
+ const csvCell = value => {
+   const text = String(value).toWellFormed().replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
+-  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
++  const safe = /^[\t\r\n]|^\s*[=+@-]/u.test(text) ? "'" + text : text;
+   return /[",;\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
+ };
+ /** RFC 4180 CSV with one row per error group, file and signature. */
+diff --git a/test/csv.test.js b/test/csv.test.js
+index 3707125b53a5c5a5f9492f837ada0ebafaed1b2c..193b754445508842fd8bbb27fbcf325be415bdca 100644
+--- a/test/csv.test.js
++++ b/test/csv.test.js
+@@ -86,11 +86,11 @@ test('CSV quotes commas, quotes and line breaks', async () => {
+ });
+ 
+ test('CSV keeps a spreadsheet from running a cell as a formula', () => {
+-  for (const path of ['=HYPERLINK("http://example.invalid")', '+1', '-1', '@SUM(A1)', '\tcmd', '\rcmd']) {
++  for (const path of ['=HYPERLINK("http://example.invalid")', '+1', '-1', '@SUM(A1)', '\tcmd', '\rcmd', '\nlabel', '  =1+1']) {
+     const [, row] = parse(csv(reportOf({path})) + '\r\n');
+     assert.equal(row[4], "'" + path + ':3');
+   }
+-  // Only the first character matters. Other control characters and half a surrogate pair are replaced.
++  // Embedded control characters and half a surrogate pair are replaced.
+   assert.equal(parse(csv(reportOf({path: 'a=b\x07\x7f\x9f\u2028\u202e\u2066\u2069.log'})) + '\r\n')[1][4], 'a=b       .log:3');
+   assert.equal(parse(csv(reportOf({path: 'a\ud800b.log'})) + '\r\n')[1][4], 'a\ufffdb.log:3');
+   // A name that looks like a secret assignment keeps its line.
