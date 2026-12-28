@@ -200,6 +200,8 @@ cat build.log | node bin/cifuse.js - --format json
 node bin/cifuse.js build.log --fail-on findings
 ```
 
+Use `node bin/cifuse.js --list-parsers` to discover registered diagnostic rule IDs and available `--demo` sample IDs. Add `--format json` for the same catalog as JSON, or `--lang pt-BR` for Portuguese titles. This standalone command does not scan any logs and rejects scan and other report options.
+
 Exit codes: **0** analysis completed, **1** selected threshold matched, **2** invalid arguments or input. Default behavior is reporting only. Explicit validation or repair returns 1 if validation fails or the repair is not validated. Limits: 100 files / 5 MiB combined, with context retained for up to 10 locations per signature. File counts include every occurrence. Analysis uses in-memory text logs, not ZIP archives. Large or compressed logs must be split or decoded first.
 
 ## Run and contribute

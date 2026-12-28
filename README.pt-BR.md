@@ -18,6 +18,8 @@ Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o 
 
 Nesta cópia do repositório, execute `node bin/cifuse.js --demo pytest --lang pt-BR` para agrupar duas falhas de teste de um log fictício. Escolha `node`, `pytest`, `go` ou `cargo` após `--demo`, ou omita o nome para usar o exemplo original. Os exemplos funcionam offline, sem instalar as ferramentas simuladas.
 
+Use `node bin/cifuse.js --list-parsers --lang pt-BR` para consultar os IDs das regras de diagnóstico registradas e os IDs dos exemplos disponíveis em `--demo`. Acrescente `--format json` para obter o mesmo catálogo em JSON. O comando é independente: não analisa logs e rejeita opções de análise e de relatório.
+
 ```sh
 npx --yes github:brunnojob/cifuse#v0.3.0 build.log --format json > anterior.json
 npx --yes github:brunnojob/cifuse#v0.3.0 novo.log --baseline anterior.json --fail-on new
