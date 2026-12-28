@@ -14,7 +14,7 @@ Seu build falhou e você precisa ler erros repetidos, copiar evidências e verif
 npx --yes github:brunnojob/cifuse#v0.4.0 --demo --lang pt-BR
 ```
 
-Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o código; a análise não faz requisições de rede.
+Requer Node.js 22+ e Git para a instalação via GitHub. A instalação baixa o código; a análise não faz requisições de rede. O [guia de publicação](docs/PUBLISHING.md) descreve a primeira versão no npm.
 
 Nesta cópia do repositório, execute `node bin/cifuse.js --demo pytest --lang pt-BR` para agrupar duas falhas de teste de um log fictício. Escolha `node`, `pytest`, `go` ou `cargo` após `--demo`, ou omita o nome para usar o exemplo original. Os exemplos funcionam offline, sem instalar as ferramentas simuladas.
 

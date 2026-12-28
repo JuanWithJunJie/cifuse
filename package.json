@@ -1,5 +1,5 @@
 {
-  "name": "@brunnojob/cifuse",
+  "name": "cifuse",
   "version": "0.4.0",
   "description": "Turn CI logs into deduplicated, evidence-linked failure reports. Offline CLI, GitHub Action and browser workbench.",
   "type": "module",
