@@ -1,0 +1,41 @@
+diff --git a/src/e2e.js b/src/e2e.js
+index bc465e0..6fe240f 100644
+--- a/src/e2e.js
++++ b/src/e2e.js
+@@ -22,8 +22,17 @@ export function e2eReader(all, {clean, signatureFor, rules, stream}) {
+       if (runner === 'Cypress') {
+         // Only attach a retry to the corresponding test. Cypress's attempt
+         // rows can omit the containing suite, so accept a unique suffix.
+-        const matches = [...retries].filter(([name]) => title === name || title.endsWith(' › ' + name));
+-        if (matches.length === 1) count = Math.max(count, matches[0][1]);
++        let suffix = title, matched;
++        while (retries.size) {
++          if (retries.has(suffix)) {
++            if (matched !== undefined) { matched = undefined; break; }
++            matched = retries.get(suffix);
++          }
++          const separator = suffix.indexOf(' › ');
++          if (separator < 0) break;
++          suffix = suffix.slice(separator + 3);
++        }
++        if (matched !== undefined) count = Math.max(count, matched);
+       }
+       const finding = {
+         rule, code: null, path,
+diff --git a/test/e2e.test.js b/test/e2e.test.js
+index dafc144..defb8b8 100644
+--- a/test/e2e.test.js
++++ b/test/e2e.test.js
+@@ -47,3 +47,12 @@ test('numeric title variants, moved source positions and completed Cypress specs
+   assert.equal(e2e(scan([line('checkout 1',7),line('checkout 2',7)].join('\n'))).length,2);
+   assert.equal(e2e(scan('Running: a.cy.js (1 of 1)\n(Results)\n1) unrelated\nAssertionError: not Cypress')).length,0);
+ });
++
++test('Cypress attaches only an unambiguous retry name to a suite title', () => {
++  const run = attempts => e2e(scan([
++    'Running: a.cy.js (1 of 1)', ...attempts, '1) cart', 'submits:',
++    'AssertionError: failed', '(Results)'
++  ].join('\n')))[0].evidence;
++  assert.match(run(['(Attempt 2 of 2) cart › submits']), /retries: 1/);
++  assert.match(run(['(Attempt 2 of 2) submits', '(Attempt 3 of 3) cart › submits']), /retries: 0/);
++});
