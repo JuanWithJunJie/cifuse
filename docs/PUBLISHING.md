@@ -1,10 +1,6 @@
 # Publishing to npm
 
-CIFuse is released to the npm registry as the unscoped package `cifuse`, so
-users can run `npx --yes cifuse --demo` with Node.js 22+ and no Git checkout.
-Publishing requires an npm account with write access to the `cifuse` package;
-until the first publish happens, `npx cifuse` will report that the package
-does not exist yet and the GitHub install remains the fallback.
+The package is prepared for publication under the unscoped name `cifuse`. Until the project maintainer publishes and verifies it, use the tagged GitHub command in the README.
 
 ## Before publishing
 
@@ -36,12 +32,13 @@ manual publish.
 
 ## After publishing
 
-Verify from a clean npm cache (this also measures cold-start time):
+Confirm the registry version, repository and maintainers. From an empty directory, use a fresh npm cache for the first run (POSIX shell):
 
 ```sh
-npx --yes cifuse --demo
-npm view cifuse version
+npm view cifuse version repository.url maintainers
+cache_dir=$(mktemp -d)
+time npm_config_cache="$cache_dir" npx --yes cifuse --demo
 ```
 
-Then confirm the GitHub release tag (for example `v0.4.0`) matches the npm
+After that verification, update both READMEs to use the bare command. Confirm the GitHub release tag (for example `v0.4.0`) matches the npm
 version so the registry and GitHub install paths stay in sync.
