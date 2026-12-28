@@ -841,3 +841,54 @@ test('a failing optional source read keeps the sample editable and blocks stale 
   wb.elements.get('json').onclick();
   assert.equal(JSON.parse(wb.blobs.at(-1).parts[0]).context.sourceFiles,0);
 });
+
+test('workbench shortcuts navigate visible groups, focus search and clear both filters', async t => {
+  const wb = await loadWorkbench();
+  t.after(() => wb.cleanup());
+  const {doc, elements} = wb;
+  const press = (key, extra = {}) => {
+    let handled = false;
+    doc.onkeydown({key, target: doc.activeElement || doc, preventDefault() { handled = true; }, ...extra});
+    return handled;
+  };
+  assert.equal(press('j'), false);
+  elements.get('log').value = [
+    'src/api.ts(1,2): error TS2322: Unexpected result',
+    '[ERROR] COMPILATION ERROR :',
+    'main.go:7:2: error: undefined name',
+  ].join('\n');
+  await elements.get('analyze').onclick();
+  const results = elements.get('results');
+  const groups = () => results.children.filter(el => el.className === 'error-group' && !el.hidden);
+  const bar = results.children.find(el => el.className === 'tool-filter');
+  const search = results.children.find(el => el.className === 'group-search');
+  assert.equal(groups().length, 3);
+  assert.equal(press('j'), true);
+  assert.equal(doc.activeElement, groups()[0].children[0]);
+  press('j');
+  assert.equal(doc.activeElement, groups()[1].children[0]);
+  press('k');
+  assert.equal(doc.activeElement, groups()[0].children[0]);
+  assert.equal(press('j', {ctrlKey:true}), false);
+  assert.equal(press('/'), true);
+  assert.equal(doc.activeElement, search);
+  assert.equal(press('j'), false);
+  search.value = 'TS2322';
+  search.oninput();
+  assert.equal(groups().length, 1);
+  bar.children.find(chip => chip.textContent.startsWith('Go')).onclick();
+  assert.equal(groups().length, 0);
+  assert.equal(press('Escape'), true);
+  assert.equal(search.value, '');
+  assert.equal(groups().length, 3);
+  assert.equal(bar.children[0].getAttribute('aria-pressed'), 'true');
+  bar.children.find(chip => chip.textContent.startsWith('Go')).onclick();
+  bar.children[0].focus();
+  press('j');
+  assert.equal(doc.activeElement, groups()[0].children[0]);
+  elements.get('log').focus();
+  for (const key of ['j', 'k', '/', 'Escape']) assert.equal(press(key), false);
+  assert.equal(groups().length, 1);
+  await elements.get('language').onclick();
+  assert.equal(results.children.find(el => el.className === 'group-search').getAttribute('aria-label'), 'Filtrar grupos de falhas');
+});
