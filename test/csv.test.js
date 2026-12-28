@@ -86,11 +86,17 @@ test('CSV quotes commas, quotes and line breaks', async () => {
 });
 
 test('CSV keeps a spreadsheet from running a cell as a formula', () => {
-  for (const path of ['=HYPERLINK("http://example.invalid")', '+1', '-1', '@SUM(A1)', '\tcmd', '\rcmd']) {
+  for (const path of ['=HYPERLINK("http://example.invalid")', '+1', '-1', '@SUM(A1)', '\tcmd', '\rcmd', '\nlabel', '  =1+1']) {
     const [, row] = parse(csv(reportOf({path})) + '\r\n');
     assert.equal(row[4], "'" + path + ':3');
   }
-  // Only the first character matters. Other control characters and half a surrogate pair are replaced.
+  // A control character before a marker becomes a space, and the cell is still kept literal.
+  for (const [path, cell] of [['\x07=1+1', " =1+1"], [' \t@SUM(A1)', ' \t@SUM(A1)'], ['\u00a0-1', '\u00a0-1']])
+    assert.equal(parse(csv(reportOf({path})) + '\r\n')[1][4], "'" + cell + ':3');
+  // Leading whitespace alone, or a marker later in the cell, needs no apostrophe.
+  for (const path of ['  build.log', 'a =1+1', 'logs/-x.log', 'x\n=1'])
+    assert.equal(parse(csv(reportOf({path})) + '\r\n')[1][4], path + ':3');
+  // Embedded control characters and half a surrogate pair are replaced.
   assert.equal(parse(csv(reportOf({path: 'a=b\x07\x7f\x9f\u2028\u202e\u2066\u2069.log'})) + '\r\n')[1][4], 'a=b       .log:3');
   assert.equal(parse(csv(reportOf({path: 'a\ud800b.log'})) + '\r\n')[1][4], 'a\ufffdb.log:3');
   // A name that looks like a secret assignment keeps its line.

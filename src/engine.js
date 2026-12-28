@@ -524,11 +524,10 @@ export function sarif(report, {top} = {}) {
 }
 // RFC 4180: a cell with a comma, a quote or a line break is quoted, and its quotes are doubled.
 // A semicolon is quoted too, because some spreadsheet locales split cells on it.
-// A spreadsheet runs a cell that starts with =, +, -, @, a tab or a carriage return as a formula,
-// so such a cell gets a leading apostrophe.
+// Keep formula-like text literal even when a spreadsheet trims leading whitespace.
 const csvCell = value => {
   const text = String(value).toWellFormed().replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
-  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+  const safe = /^[\t\r\n]|^\s*[=+@-]/u.test(text) ? "'" + text : text;
   return /[",;\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
 };
 /** RFC 4180 CSV with one row per error group, file and signature. */
