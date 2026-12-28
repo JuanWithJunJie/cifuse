@@ -7,12 +7,13 @@ import {enrich} from '../src/context.js';
 import {fileURLToPath} from 'node:url';
 import packageMetadata from '../package.json' with {type:'json'};
 import {rules} from '../src/rules.js';
+import {filterReport,parseToolList} from '../src/tools.js';
 import {analyze,annotations,junit,markdown,sarif,supportsColor,terminalReport,MAX_BYTES,exportReport,parseBaseline,redactReport} from '../src/engine.js';
 const demoStacks=['node','pytest','go','cargo'];
 const usage=`CIFuse ${packageMetadata.version} — evidence first CI triage
 Usage: cifuse [scan] [file.log ... | - | --demo [${demoStacks.join('|')}]] [--format json|markdown|github|junit|sarif | --local-details] [--lang en|pt-BR]
-              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--top N] [--redact] [--no-color] [--summary] [--copy]
-              [--output PATH]
+              [--baseline report.json] [--fail-on findings|new | --fail-on-new] [--only TOOL[,TOOL...]] [--exclude TOOL[,TOOL...]]
+              [--top N] [--redact] [--no-color] [--summary] [--copy] [--output PATH]
        cifuse --list-parsers [--format json] [--lang en|pt-BR]
 Exit: 0 completed, 1 threshold matched, 2 input/usage error.
 Input limit: 5 MiB with names, 100 files, 100000 lines, 16384 units/line, 5000 signatures. Analysis is offline by default.
@@ -28,6 +29,9 @@ Default Markdown and JSON omit excerpts. JSON diagnosis.evidence contains the ru
   --format github             Print one GitHub annotation per error group and file
   --format junit              Print JUnit XML with one failing testcase per error group
   --format sarif              Print SARIF 2.1.0 with one result per error group and file
+  --only TOOL[,TOOL...]       Keep only findings for the named tool(s); repeatable
+  --exclude TOOL[,TOOL...]    Hide findings for the named tool(s); repeatable
+                              Tools: maven, cargo, python, go, node, other
   --top N                     Show only the top N highest-count failure groups
   --redact                    Also mask email addresses and temporary AWS key IDs in the report.
                               Leaves out test names with an address. Does not change --patch files.
@@ -75,7 +79,7 @@ async function main() {
   const args=process.argv.slice(2);
   // The catalog is metadata only: reject scan/repair/threshold options before reading anything.
   if(args.includes('--list-parsers')){listParsers(args);return;}
-  const files=[],options={}; let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
+  const files=[],options={},only=new Set(),exclude=new Set(); let format,localDetails=false,summary=false,redacted=false,noColor=false,copy=false,failOn,top,repo,repository,commit,githubRun,command,fix=false,patchPath,openPr=false,outputPath;
   const take=()=>{const value=args.shift();if(!value||value.startsWith('--'))throw Error('Missing option value');return value;};
   if(args[0]==='scan'&&args.length>1){
     const log=await lstat('scan').catch(error=>{if(error.code!=='ENOENT')throw error;});
@@ -94,6 +98,8 @@ async function main() {
     else if(arg==='--patch')patchPath=inputPath(take());
     else if(arg==='--open-pr')openPr=true;
     else if(arg==='--format')format=take();
+    else if(arg==='--only')for(const tool of parseToolList(take(),'--only'))only.add(tool);
+    else if(arg==='--exclude')for(const tool of parseToolList(take(),'--exclude'))exclude.add(tool);
     else if(arg==='--top')top=take();
     else if(arg==='--local-details')localDetails=true;
     else if(arg==='--summary')summary=true;
@@ -157,22 +163,25 @@ async function main() {
   if((report.validation&&!report.validation.passed)||(report.repair&&report.repair.status!=='validated'))process.exitCode=1;
   const exported=await exportReport(report,options.baseline);
   const shared=redacted?redactReport(exported):exported;
-  if(summary&&!outputPath)await appendSummary(markdown(shared,{top}),shared.lang);
+  const toolFilter=only.size||exclude.size?{only,exclude}:undefined;
+  const view=toolFilter?filterReport(shared,toolFilter,report):shared;
+  const localView=localDetails?(toolFilter?filterReport(redacted?redactReport(report):report,toolFilter,report):(redacted?redactReport(report):report)):undefined;
+  if(summary&&!outputPath)await appendSummary(markdown(view,{top}),view.lang);
   const useColor=supportsColor({noColor:noColor||Boolean(outputPath),isTTY:Boolean(process.stdout.isTTY),env:process.env,format});
-  const output=localDetails ? terminalReport(redacted?redactReport(report):report,shared,{top,color:useColor}) :
-    format==='json' ? JSON.stringify(shared,null,2) : format==='github' ? annotations(shared,{top}) :
-    format==='junit' ? junit(shared,{top}) :
-    format==='sarif' ? JSON.stringify(sarif(shared,{top}),null,2) : markdown(shared,{top,color:useColor});
-  const portuguese=shared.lang==='pt-BR';
+  const output=localDetails ? terminalReport(localView,view,{top,color:useColor}) :
+    format==='json' ? JSON.stringify(view,null,2) : format==='github' ? annotations(view,{top}) :
+    format==='junit' ? junit(view,{top}) :
+    format==='sarif' ? JSON.stringify(sarif(view,{top}),null,2) : markdown(view,{top,color:useColor});
+  const portuguese=view.lang==='pt-BR';
   if(outputPath){
     await writeNew(outputPath,output&&output+'\n',[parse(outputPath).root]);
-    if(summary)await appendSummary(markdown(shared,{top}),shared.lang);
+    if(summary)await appendSummary(markdown(view,{top}),view.lang);
     console.error(portuguese?`CIFuse: relatório salvo em ${outputPath}`:`CIFuse: report written to ${outputPath}`);
   }else if(output)console.log(output);
-  if(copy&&!copyMarkdown(markdown(shared,{top})))console.error(portuguese
+  if(copy&&!copyMarkdown(markdown(view,{top})))console.error(portuguese
     ? `CIFuse: área de transferência indisponível; o relatório ainda está ${outputPath?'no arquivo de saída':'na saída padrão'}.`
     : `CIFuse: clipboard unavailable; the report is still ${outputPath?'in the output file':'on stdout'}.`);
-  if((failOn==='findings'&&shared.findings.length)||(failOn==='new'&&shared.summary.new))process.exitCode=1;
+  if((failOn==='findings'&&view.findings.length)||(failOn==='new'&&view.summary.new))process.exitCode=1;
 }
 process.stdout.on('error',e=>process.exit(e.code==='EPIPE'?(process.exitCode||0):2));
 process.once('SIGINT',()=>process.exit(130));
