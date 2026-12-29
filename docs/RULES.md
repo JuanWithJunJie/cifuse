@@ -9,6 +9,7 @@
 | maven-compilation | `[ERROR] COMPILATION ERROR`, Maven compiler goal with `Compilation failure`. A `BUILD FAILURE` footer alone provides no compiler evidence. |
 | cpp-compilation | `src/a.cpp:3:5: error: …` from GCC or Clang, `undefined reference to …`, `ld: cannot find -lfoo` |
 | dotnet-compilation | `src/Cart.cs(10,17): error CS0103: …` from `dotnet build` or `dotnet test` |
+| e2e-failure | Numbered Playwright/Cypress assertion or timeout failure with its spec and test title |
 | test-failure | AssertionError, FAIL test/path |
 | test-error | pytest `E   KeyError: 'total'` below the heading of a failing test |
 | permission-denied | EACCES, Permission denied |
@@ -42,6 +43,12 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - `test-failure` stands for a failed assertion, `test-error` for any other exception, also in a fixture. A more specific rule wins, such as `missing-module` for `ModuleNotFoundError`.
 - Without a traceback, the `short test summary info` section gives the test file and the exception type.
 - Output captured from a test is read line by line, like the rest of the log. So are tracebacks with `--tb=line` and `--tb=native`, which can repeat a failure of the summary.
+## Browser E2E coverage
+
+- Numbered Playwright failure blocks and Cypress's default failing-test summary are grouped by spec and test title. Playwright browser/project names keep different projects separate.
+- A finding includes the first assertion/timeout reason in the block and explicitly observed retry numbers. Progress and repeated retry details are not counted as additional findings.
+- Other reporter formats and retry counts not printed in the log are not inferred.
+
 ## Go coverage
 
 - Compiler and `go vet` errors are read below their `# package` line. An error that the test build of the package repeats is counted once more, not listed twice. `FAIL package [build failed]` is listed only when the log has no error for that package.
