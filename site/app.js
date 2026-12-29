@@ -301,14 +301,14 @@ function render() {
         const finding = findings.get(entry.signature);
         const element = renderFinding(finding, file, entry);
         fileDetails.append(element);
-        return {element, count: entry.count, tool: toolOf(finding, file)};
+        const text = [title, file.path, finding.evidence].join(' ').toLowerCase();
+        return {element, count: entry.count, tool: toolOf(finding, file), text};
       });
       item.files.push({element: fileDetails, counter: fileSummary.children[1], entries});
       details.append(fileDetails);
     }
   }
-  const chips = toolChips(groups);
-  if (chips) root.append(chips);
+  if (groups.length) addFilters(root, groups);
   root.append(...groups.map(group => group.element));
   if (!stats.signals) root.append(node('p', t('No known failure patterns found. Inspect the original log for unsupported errors.', 'Nenhum padrão conhecido encontrado. Inspecione o log original para erros não suportados.')));
 }
@@ -328,16 +328,22 @@ const toolOf = (finding, file) => {
   return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
 };
 
-// Shows only the findings of one tool. Hiding keeps focus and open sections as they are.
-function toolChips(groups) {
+// Hide findings in place so filtering preserves open sections and focus.
+function addFilters(root, groups) {
+  const search = node('input', '', 'group-search');
+  search.type = 'search';
+  search.setAttribute('aria-label', t('Filter failure groups', 'Filtrar grupos de falhas'));
+  search.setAttribute('aria-keyshortcuts', '/');
+  search.placeholder = t('Filter by error or file (/)', 'Filtrar por erro ou arquivo (/)');
+  search.oninput = apply;
+  root.append(node('p', t('J/K: next/previous group · /: search · Esc: clear filters',
+    'J/K: próximo grupo/grupo anterior · /: buscar · Esc: limpar filtros'), 'notice'), search);
+  const empty = node('p', t('No matches. Press Esc to clear filters.', 'Nenhum resultado. Pressione Esc para limpar os filtros.'), 'notice');
+  empty.setAttribute('role', 'status');
   const entries = groups.flatMap(group => group.files.flatMap(file => file.entries));
   const total = key => entries.reduce((sum, entry) => sum + (!key || entry.tool === key ? entry.count : 0), 0);
   const keys = [...tools.map(([name]) => name), 'other'].filter(key => total(key));
-  if (keys.length < 2) {
-    toolFilter = undefined;
-    return;
-  }
-  if (!keys.includes(toolFilter)) toolFilter = undefined;
+  if (keys.length < 2 || !keys.includes(toolFilter)) toolFilter = undefined;
   const bar = node('div', '', 'tool-filter');
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', t('Filter by tool', 'Filtrar por ferramenta'));
@@ -348,7 +354,11 @@ function toolChips(groups) {
     bar.append(chip);
     return [key, chip];
   });
+  if (keys.length > 1) root.append(bar);
+  root.append(empty);
   function apply() {
+    const query = search.value.trim().toLowerCase();
+    const matches = entry => (!toolFilter || entry.tool === toolFilter) && entry.text.includes(query);
     for (const [key, chip] of chips) chip.setAttribute('aria-pressed', key === toolFilter);
     const show = (item, count) => {
       item.element.hidden = !count;
@@ -357,11 +367,41 @@ function toolChips(groups) {
     };
     for (const group of groups)
       show(group, group.files.reduce((sum, file) => sum + show(file, file.entries.reduce(
-        (n, entry) => n + show(entry, !toolFilter || entry.tool === toolFilter ? entry.count : 0), 0)), 0));
+        (n, entry) => n + show(entry, matches(entry) ? entry.count : 0), 0)), 0));
+    empty.hidden = groups.some(group => !group.element.hidden);
   }
   apply();
-  return bar;
 }
+
+document.onkeydown = event => {
+  const {key, target} = event;
+  if (!report || !['j', 'k', '/', 'Escape'].includes(key) || event.defaultPrevented ||
+      event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  if (target.isContentEditable || ['TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  if (target.closest && target !== document.body && !target.closest('#workbench')) return;
+  const results = [...$('results').children];
+  const search = results.find(el => el.className === 'group-search');
+  if (!search || (target.tagName === 'INPUT' && (target !== search || key !== 'Escape'))) return;
+  if (key === '/') {
+    event.preventDefault();
+    search.focus();
+    return;
+  }
+  if (key === 'Escape') {
+    if (!toolFilter && !search.value && target !== search) return;
+    event.preventDefault();
+    toolFilter = undefined;
+    search.value = '';
+    search.oninput();
+    if (target !== search) return;
+  }
+  const groups = results.filter(el => el.className === 'error-group' && !el.hidden);
+  if (!groups.length) return;
+  const current = groups.findIndex(group => group.children[0] === target || group.contains?.(target));
+  const next = key === 'k' ? (current < 1 ? groups.length - 1 : current - 1) : (current + 1) % groups.length;
+  event.preventDefault();
+  groups[next].children[0].focus();
+};
 
 function groupSummary(title, count) {
   const summary = node('summary', '');
