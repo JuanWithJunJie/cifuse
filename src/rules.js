@@ -43,6 +43,16 @@ export const rules = [
   },
   {id:'phpunit-failure', match:/(?!)/, title:['PHPUnit test failure','Falha de teste PHPUnit'], hint:['Run the named PHPUnit test in isolation and inspect the reported source line and first assertion or exception.','Execute o teste PHPUnit indicado isoladamente e examine a linha informada e a primeira asserção ou exceção.']},
   {id:'phpstan-analysis', match:/(?!)/, title:['PHPStan analysis failure','Falha de análise PHPStan'], hint:['Inspect the reported file and line, then rerun PHPStan with the same configuration and analysis level.','Examine o arquivo e a linha informados e execute o PHPStan novamente com a mesma configuração e nível de análise.']},
+  // Never matches a line by itself: swift.js reads compiler diagnostics.
+  {
+    id:'swift-compilation',
+    match:/(?!)/,
+    title:['Swift compilation failure','Falha de compilação Swift'],
+    hint:[
+      'Inspect the Swift compiler errors (file, line, column) and fix the reported source location. Reproduce locally with the same Swift or Xcode build command.',
+      'Inspecione os erros do compilador Swift (arquivo, linha, coluna) e corrija a localização indicada. Reproduza localmente com o mesmo comando de build do Swift ou Xcode.'
+    ]
+  },
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
   {id:'test-error', match:/(?!)/, title:['Test stopped with an error','Teste interrompido por um erro'], hint:['Open the reported line and read the exception, then run the named test alone. An error during setup or teardown comes from a fixture, not from the test itself.','Abra a linha indicada e leia a exceção; depois execute o teste isoladamente. Um erro no setup ou no teardown vem de uma fixture, não do próprio teste.']},
