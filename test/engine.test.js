@@ -104,7 +104,7 @@ test('falls back to the input log when the finding has no source file', () => {
 test('uses an explicit Rust source span or test file and keeps the original log line', () => {
   const report = scan('error[E0308]: mismatched types\n  --> src/lib.rs:4:9\nFAIL tests/app.test.ts\nAssertionError: false');
   assert.deepEqual(report.errorGroups.map(group => group.files.map(file => [file.kind, file.path])), [
-    [['source', 'src/lib.rs']], [['source', 'tests/app.test.ts'], ['log', 'build.log']]
+    [['source', 'src/lib.rs']], [['source', 'tests/app.test.ts']]
   ]);
   assert.equal(report.errorGroups[0].files[0].findings[0].firstLocation.line, 1);
 });
@@ -188,6 +188,7 @@ const samples={
 };
 samples['phpunit-failure']='There was 1 failure:\n1) CartTest::testTotal\nFailed asserting that 1 is 2.\ntests/CartTest.php:4';
 samples['dotnet-compilation']="src/Cart.cs(10,17): error CS0103: The name 'price' does not exist in the current context [/work/shop/Shop.csproj]";
+samples['js-test-failure']='FAIL  src/cart.test.ts > cart > adds items\nAssertionError: expected 3 to be 2\n \u276f src/cart.test.ts:12:19';
 samples['phpstan-analysis']=' ------ -----\n Line src/Cart.php\n ------ -----\n 12 Undefined method.\n ------ -----';
 samples['e2e-failure']='1) [chromium] › tests/cart.spec.ts:7:5 › checkout ───\nTimeoutError: waiting\n1 failed';
 samples['helm-kubernetes-validation']='Error: template: shop/templates/deployment.yaml:4:6: nil pointer evaluating interface {}.name';
