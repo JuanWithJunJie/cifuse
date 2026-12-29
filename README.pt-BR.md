@@ -27,6 +27,8 @@ npx --yes github:brunnojob/cifuse#v0.4.0 novo.log --baseline anterior.json --fai
 
 Nesta cópia do repositório, `--baseline anterior.json` mostra quantas assinaturas de falha são novas, foram resolvidas ou permanecem inalteradas. Use `--fail-on-new` (equivalente a `--fail-on new`) para que a comparação falhe apenas quando houver assinaturas novas, e não quando uma falha se repetir.
 
+Para logs de plan, apply ou validate do Terraform, experimente `node bin/cifuse.js test/fixtures/terraform-failures.txt --local-details --lang pt-BR`. O exemplo agrupa dois erros do provedor na mesma instância e mantém outra instância separada. A saída local mostra o endereço do recurso, o arquivo `.tf` e a linha. O analisador exige um cabeçalho Error seguido de uma localização do Terraform. Ele lê os logs offline e não executa o Terraform.
+
 Para linhas `PASSED`/`FAILED` de testes nomeados do pytest (saída detalhada ou resumo curto), os relatórios mantêm também o identificador do teste e a primeira localização no log de cada resultado. Uma referência pode mostrar uma observação alterada quando o mesmo teste tem um resultado explícito diferente entre execuções. Isso é separado da contagem de assinaturas e não afeta `--fail-on-new`. Um teste ausente não significa que passou; resultados mistos em qualquer relatório não são classificados como alteração entre execuções. Novas execuções e investigação são necessárias para estabelecer instabilidade. Compare jobs equivalentes e revise os identificadores de testes antes de compartilhar.
 
 Experimente os exemplos sem dados sensíveis nesta cópia:

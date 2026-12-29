@@ -42,6 +42,11 @@ export const rules = [
     ]
   },
   {id:'phpunit-failure', match:/(?!)/, title:['PHPUnit test failure','Falha de teste PHPUnit'], hint:['Run the named PHPUnit test in isolation and inspect the reported source line and first assertion or exception.','Execute o teste PHPUnit indicado isoladamente e examine a linha informada e a primeira asserção ou exceção.']},
+  // terraform.js requires a matching file and line in the same diagnostic.
+  {id:'terraform-error', match:/(?!)/,
+    title:['Terraform configuration or provider error','Erro de configuração ou provedor do Terraform'],
+    hint:['Check the reported resource and source line. Run terraform validate, then review a new plan before applying.',
+      'Confira o recurso e a linha indicados. Execute terraform validate e revise um novo plano antes de aplicar.']},
   {id:'phpstan-analysis', match:/(?!)/, title:['PHPStan analysis failure','Falha de análise PHPStan'], hint:['Inspect the reported file and line, then rerun PHPStan with the same configuration and analysis level.','Examine o arquivo e a linha informados e execute o PHPStan novamente com a mesma configuração e nível de análise.']},
   // Never matches a line by itself: swift.js reads compiler diagnostics.
   {

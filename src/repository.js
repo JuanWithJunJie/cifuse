@@ -23,7 +23,7 @@ export async function readRepository(root){
   root=await realpath(root);const files={};let size=0,count=0;
   const paths=git(root,['ls-files','-z']).split('\0').filter(Boolean);
   for(const path of paths){
-    if(!/\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|cs|json|ya?ml)$/.test(path)||/(^|\/)(node_modules|vendor|dist)\//.test(path)||/(?:^|\/)(?:package-lock|pnpm-lock|yarn\.lock)/.test(path))continue;
+    if(!/\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|cs|tf|json|ya?ml)$/.test(path)||/(^|\/)(node_modules|vendor|dist)\//.test(path)||/(?:^|\/)(?:package-lock|pnpm-lock|yarn\.lock)/.test(path))continue;
     const abs=resolve(root,path),rel=relative(root,abs);if(rel.startsWith('..')||isAbsolute(rel))continue;
     const s=await lstat(abs).catch(()=>null);if(!s?.isFile()||s.isSymbolicLink()||s.size>128*1024)continue;
     const real=await realpath(abs);if(relative(abs,real))continue;
