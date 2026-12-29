@@ -517,6 +517,15 @@ test('tool chips filter a mixed log, keep counts and follow the language', async
   assert.equal(bar(),undefined);
 });
 
+test('tool chips count bundler errors as Node, also in style sheets',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  wb.elements.get('log').value='✘ [ERROR] Unexpected "}"\n\n    src/app.css:1:2:\n\nerror[E0308]: mismatched types\n --> src/main.rs:4:5';
+  await wb.elements.get('analyze').onclick();
+  const bar=wb.elements.get('results').children.find(n=>n.className==='tool-filter');
+  assert.deepEqual(bar.children.map(n=>n.textContent),['All (2)','Cargo (1)','Node (1)']);
+});
+
 test('tool filters prioritize source files over tool names elsewhere in diagnostics', async t=>{
   const wb=await loadWorkbench();
   t.after(()=>wb.cleanup());

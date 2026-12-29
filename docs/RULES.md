@@ -4,11 +4,12 @@
 | --- | --- |
 | dependency-conflict | ERESOLVE, ResolutionImpossible |
 | lockfile-drift | ERR_PNPM_OUTDATED_LOCKFILE |
-| missing-module | ModuleNotFoundError, Cannot find module |
+| missing-module | ModuleNotFoundError, Cannot find module, unresolved imports of Vite, webpack and esbuild |
 | type-error | TS2322, Rust error[E0308], Clippy lints |
 | maven-compilation | `[ERROR] COMPILATION ERROR`, Maven compiler goal with `Compilation failure`. A `BUILD FAILURE` footer alone provides no compiler evidence. |
 | cpp-compilation | `src/a.cpp:3:5: error: …` from GCC or Clang, `undefined reference to …`, `ld: cannot find -lfoo` |
 | dotnet-compilation | `src/Cart.cs(10,17): error CS0103: …` from `dotnet build` or `dotnet test` |
+| bundler-error | esbuild `✘ [ERROR] Unexpected ";"` with its source position, webpack `Module parse failed: …` below `ERROR in ./src/a.js`, Vite `error during build:` with a source file |
 | test-failure | AssertionError, FAIL test/path |
 | test-error | pytest `E   KeyError: 'total'` below the heading of a failing test |
 | permission-denied | EACCES, Permission denied |
@@ -62,6 +63,14 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - MSBuild lists every error again below `Build FAILED.`. Those lines are not counted again. A project with several target frameworks reports an error once per framework, and each one counts.
 - A failed test of `dotnet test` is a `test-failure` with the test name, the first line of its message and the first source file in its stack trace. It needs the `Error Message:` heading below it.
 - Errors without a C# file, such as `NU1101` or `MSB1003`, and localized .NET output are not read by this rule.
+
+## Vite, webpack and esbuild coverage
+
+- An unresolved import is a `missing-module` with the importing file, the position and the missing target. Vite with Rollup prints no line for it. A missing package is one finding for all files that import it. A relative import is one finding per file.
+- Syntax errors, missing exports and loader failures are a `bundler-error`, one per file and message. When a loader fails for a reason with its own rule, only that rule is reported.
+- The reader was checked with the output of Vite 5, 6 and 7 (Rollup), Vite 8 (Rolldown), webpack 4 and 5, and esbuild 0.28.
+- The error that the esbuild API throws lists every message again. Those lines are not counted again. Neither are `Build failed in …` and `Build failed with … errors:` when an error of that build was read. Source code quoted below a message is read line by line, like the rest of the log.
+- Warnings are skipped. An `[ERROR]` block without a source position is read only for an unresolved entry point, because other tools print the same heading. TypeScript errors in bundler output keep `type-error`. Sass errors have no position in the finding. The Rollup command line is not read by this rule.
 
 ## Lint coverage
 

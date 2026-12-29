@@ -41,6 +41,16 @@ export const rules = [
       'Corrija o primeiro erro do compilador em cada arquivo listado, pois os seguintes podem ser consequência dele. Se faltar um tipo ou namespace, verifique as diretivas using, as referências de pacotes e o framework de destino. Reproduza com a mesma versão do SDK do .NET.'
     ]
   },
+  // Never matches a line by itself: bundler.js reads the reports of Vite, webpack and esbuild.
+  {
+    id:'bundler-error',
+    match:/(?!)/,
+    title:['Frontend bundle failure','Falha no bundle de frontend'],
+    hint:[
+      'Open the reported file and fix the syntax or the export at that position. If the code is valid, check that the bundler has the loader or plugin for this file type. Reproduce with the same build command and bundler version.',
+      'Abra o arquivo indicado e corrija a sintaxe ou o export nessa posição. Se o código for válido, verifique se o bundler tem o loader ou plugin para esse tipo de arquivo. Reproduza com o mesmo comando de build e a mesma versão do bundler.'
+    ]
+  },
   {id:'phpunit-failure', match:/(?!)/, title:['PHPUnit test failure','Falha de teste PHPUnit'], hint:['Run the named PHPUnit test in isolation and inspect the reported source line and first assertion or exception.','Execute o teste PHPUnit indicado isoladamente e examine a linha informada e a primeira asserção ou exceção.']},
   {id:'phpstan-analysis', match:/(?!)/, title:['PHPStan analysis failure','Falha de análise PHPStan'], hint:['Inspect the reported file and line, then rerun PHPStan with the same configuration and analysis level.','Examine o arquivo e a linha informados e execute o PHPStan novamente com a mesma configuração e nível de análise.']},
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},

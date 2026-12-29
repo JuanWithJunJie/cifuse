@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Group unresolved imports, syntax errors and missing exports from Vite, webpack and esbuild builds with their source file and position (#78).
 - Group C# compiler errors by code and report failed `dotnet test` tests with their message and source file (#80).
 - Add `--quiet` to suppress empty Markdown reports (#90).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).

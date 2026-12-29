@@ -8,6 +8,7 @@ import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
 import {phpReader} from './php.js';
 import {dotnetReader} from './dotnet.js';
+import {bundlerReader} from './bundler.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -258,7 +259,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
     const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
-    const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks);
+    const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks), bundler=bundlerReader(all,blocks);
     let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
@@ -287,7 +288,9 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i), test=tests.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined);
+      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i), broad=!rule||broadRules.includes(rule.id);
+      // Only the bundler reader knows the source file of a missing module.
+      const test=tests.get(i)??(broad?blockLine:undefined)??(broad||rule.id==='missing-module'?bundler.get(i):undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
         // Older baselines hold a signature for each of these lines.
