@@ -18,6 +18,7 @@
 | memory-limit | JavaScript heap out of memory |
 | command-missing | command not found |
 | timeout | TimeoutError |
+| helm-kubernetes-validation | Helm template locations, `[ERROR] templates/…` lint diagnostics, Kubernetes YAML parse and validation failures |
 | go-compilation | `cart/cart.go:6:10: undefined: Discount` below `# package`, `FAIL package [build failed]` |
 | go-panic | `panic: …` or `fatal error: …` followed by a goroutine trace |
 | rust-panic | `thread 'name' panicked at src/lib.rs:4:5:` |
@@ -76,3 +77,10 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - An ESLint row counts only below the line with its file. A `Parsing error:` has no rule and uses `lint-error` without a code, unless a more specific rule such as `missing-module` matches. In a message of many lines, as from React Compiler rules, the rule is read from the last line.
 - Warnings are skipped, also when the run fails because of `--max-warnings` or `--error-on-warnings`.
 - A baseline compares the file, rule and message, so a lint error that only moved to another line is not new. A baseline from an older version may have stored one generic signature for the same error in several files; those errors are reported as new once.
+
+
+## Helm and Kubernetes coverage
+
+- Helm rendering errors with a chart template path and line/column, Helm lint `[ERROR] templates/…` diagnostics, and `kubectl` manifest parsing or validation errors are classified together. A values schema mismatch includes its following chart names and bullet diagnostics when present.
+- Repeated diagnostics with the same file and message are grouped even if the template location moves. Exact reported positions stay in the evidence; rendered YAML line numbers are not attributed to a template source line.
+- Unrelated failures and Helm lint warnings are not reclassified.

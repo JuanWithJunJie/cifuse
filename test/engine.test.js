@@ -190,6 +190,7 @@ samples['phpunit-failure']='There was 1 failure:\n1) CartTest::testTotal\nFailed
 samples['dotnet-compilation']="src/Cart.cs(10,17): error CS0103: The name 'price' does not exist in the current context [/work/shop/Shop.csproj]";
 samples['phpstan-analysis']=' ------ -----\n Line src/Cart.php\n ------ -----\n 12 Undefined method.\n ------ -----';
 samples['e2e-failure']='1) [chromium] › tests/cart.spec.ts:7:5 › checkout ───\nTimeoutError: waiting\n1 failed';
+samples['helm-kubernetes-validation']='Error: template: shop/templates/deployment.yaml:4:6: nil pointer evaluating interface {}.name';
 for(const rule of rules)test(`recognizes ${rule.id}`,()=>assert.equal(scan(samples[rule.id]).findings[0].rule,rule.id));
 const pythonTraceback=`Traceback (most recent call last):
   File "app/main.py", line 3, in <module>

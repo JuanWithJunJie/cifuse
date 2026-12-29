@@ -64,6 +64,15 @@ export const rules = [
   {id:'command-missing', match:/command not found|is not recognized as an internal or external command/i, title:['Required command is unavailable','Comando necessário indisponível'], hint:['Install or set up the required tool explicitly and verify its version and PATH in this job.','Instale ou configure a ferramenta explicitamente e verifique sua versão e o PATH neste job.']},
   {id:'timeout', match:/TimeoutError|timed out after|exceeded.*timeout|operation timed out/i, title:['Operation timed out','Tempo limite excedido'], hint:['Inspect the operation and its readiness dependencies. Measure duration before raising the timeout; this may be a slow or unavailable service.','Inspecione a operação e seus serviços dependentes. Meça a duração antes de aumentar o timeout; o serviço pode estar lento ou indisponível.']},
   {id:'rust-panic', match:/^thread '[^']*' (?:\(\d+\) )?panicked at\b/, title:['Rust code panicked','Código Rust gerou um panic'], hint:['Open the reported location and read the panic message below it. For a test, run it alone with cargo test and its full name; set RUST_BACKTRACE=1 when the panic comes from a helper.','Abra a localização indicada e leia a mensagem do panic logo abaixo. Se for um teste, execute-o isoladamente com cargo test e o nome completo; defina RUST_BACKTRACE=1 quando o panic vier de uma função auxiliar.']},
+  {
+    id:'helm-kubernetes-validation',
+    match:/(?!)/,
+    title:['Helm / Kubernetes manifest validation failure','Falha de validação de manifesto Helm / Kubernetes'],
+    hint:[
+      'Inspect the reported chart template or manifest. Reproduce with the same Helm values or kubectl dry-run options; check missing values, YAML syntax and schema field types.',
+      'Examine o template do chart ou manifesto indicado. Reproduza com os mesmos valores do Helm ou opções de dry-run do kubectl; verifique valores ausentes, sintaxe YAML e tipos dos campos do schema.'
+    ]
+  },
   {id:'docker-build', match:/(?!)/, title:['Docker build failure','Falha na construção Docker'], hint:['Inspect the failing Dockerfile instruction and its log context. Verify build-context paths for COPY/ADD or reproduce the RUN command and check its exit code.','Examine a instrução do Dockerfile que falhou e o contexto do log. Verifique os caminhos do contexto de construção para COPY/ADD ou reproduza o comando RUN e verifique seu código de saída.']},
   // The next two never match a line by themselves: go.js reads these reports, which span several lines.
   {
