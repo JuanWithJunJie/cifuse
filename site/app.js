@@ -274,7 +274,7 @@ function groupSummary(title, count) {
 }
 
 $('code-files').onchange=async()=>{const id=++code;try{
- const selected=[...$('code-files').files].map(f=>({file:f,path:(f.webkitRelativePath||f.name).replace(/^[^/]+\//,'')})).filter(({file,path})=>file.size<=128*1024&&/\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|cs|json|ya?ml)$/.test(path)&&!/(^|\/)(node_modules|vendor|dist|\.git)\//.test(path)&&!/(?:^|\/)(?:package-lock|pnpm-lock|yarn\.lock)/.test(path));
+ const selected=[...$('code-files').files].map(f=>({file:f,path:(f.webkitRelativePath||f.name).replace(/^[^/]+\//,'')})).filter(({file,path})=>file.size<=128*1024&&/\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|cs|tf|json|ya?ml)$/.test(path)&&!/(^|\/)(node_modules|vendor|dist|\.git)\//.test(path)&&!/(?:^|\/)(?:package-lock|pnpm-lock|yarn\.lock)/.test(path));
  if(selected.length>500||selected.reduce((n,{file})=>n+file.size,0)>4*1024*1024)throw Error(t('Source limit: 500 files / 4 MiB.','Limite de código: 500 arquivos / 4 MiB.'));
  const next=Object.create(null);
  for(const {file,path} of selected){

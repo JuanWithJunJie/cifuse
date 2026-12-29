@@ -33,6 +33,8 @@ npx --yes github:brunnojob/cifuse#v0.4.0 next.log --baseline report.json --fail-
 
 In this checkout, `--baseline report.json` shows how many distinct failure signatures are new, resolved or unchanged. Use `--fail-on-new` (the same as `--fail-on new`) to fail the comparison only for new signatures, not for repeated occurrences.
 
+For Terraform plan, apply or validate logs, try `node bin/cifuse.js test/fixtures/terraform-failures.txt --local-details`. The example groups two provider errors for the same instance while keeping a different instance separate. Look for the resource address and the `.tf` file and line in the local output. The parser requires an Error header followed by a Terraform source location. It reads logs offline and never runs Terraform.
+
 For explicit named pytest `PASSED`/`FAILED` lines (verbose or short-summary output), reports also keep the test ID and first log location per outcome. A baseline can show a changed observation when the same test has a different explicit outcome across runs. This is separate from signature counts and does not affect `--fail-on-new`. An absent test is not a pass; mixed outcomes within either report are not classified as a change across runs. Reruns and investigation are necessary to establish flakiness. Use equivalent jobs and review test IDs before sharing.
 
 Try the sanitized fixtures in this checkout:

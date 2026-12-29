@@ -42,6 +42,11 @@ export const rules = [
     ]
   },
   {id:'phpunit-failure', match:/(?!)/, title:['PHPUnit test failure','Falha de teste PHPUnit'], hint:['Run the named PHPUnit test in isolation and inspect the reported source line and first assertion or exception.','Execute o teste PHPUnit indicado isoladamente e examine a linha informada e a primeira asserção ou exceção.']},
+  // terraform.js requires a matching file and line in the same diagnostic.
+  {id:'terraform-error', match:/(?!)/,
+    title:['Terraform configuration or provider error','Erro de configuração ou provedor do Terraform'],
+    hint:['Check the reported resource and source line. Run terraform validate, then review a new plan before applying.',
+      'Confira o recurso e a linha indicados. Execute terraform validate e revise um novo plano antes de aplicar.']},
   {id:'phpstan-analysis', match:/(?!)/, title:['PHPStan analysis failure','Falha de análise PHPStan'], hint:['Inspect the reported file and line, then rerun PHPStan with the same configuration and analysis level.','Examine o arquivo e a linha informados e execute o PHPStan novamente com a mesma configuração e nível de análise.']},
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
