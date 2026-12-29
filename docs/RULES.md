@@ -8,6 +8,7 @@
 | type-error | TS2322, Rust error[E0308], Clippy lints |
 | maven-compilation | `[ERROR] COMPILATION ERROR`, Maven compiler goal with `Compilation failure`. A `BUILD FAILURE` footer alone provides no compiler evidence. |
 | cpp-compilation | `src/a.cpp:3:5: error: …` from GCC or Clang, `undefined reference to …`, `ld: cannot find -lfoo` |
+| dotnet-compilation | `src/Cart.cs(10,17): error CS0103: …` from `dotnet build` or `dotnet test` |
 | test-failure | AssertionError, FAIL test/path |
 | test-error | pytest `E   KeyError: 'total'` below the heading of a failing test |
 | permission-denied | EACCES, Permission denied |
@@ -54,6 +55,13 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - Linker errors are read from GNU ld, gold, LLD and Apple ld: undefined symbols, multiple definitions and missing libraries.
 - Findings are grouped by message, so one missing header or symbol is one finding with every file that reports it.
 - Closing lines such as `collect2: error: ld returned 1 exit status` stay a `generic-error`. MSVC output and source paths with spaces are not read by this rule.
+
+## .NET coverage
+
+- C# compiler errors are read with their file, line and column and grouped by code, such as `CS0103`, with the most frequent code first. Analyzer errors in `.cs` files, such as `CA1822`, use the same format and rule. Warnings are skipped.
+- MSBuild lists every error again below `Build FAILED.`. Those lines are not counted again. A project with several target frameworks reports an error once per framework, and each one counts.
+- A failed test of `dotnet test` is a `test-failure` with the test name, the first line of its message and the first source file in its stack trace. It needs the `Error Message:` heading below it.
+- Errors without a C# file, such as `NU1101` or `MSB1003`, and localized .NET output are not read by this rule.
 
 ## Lint coverage
 
