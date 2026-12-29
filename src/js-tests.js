@@ -1,0 +1,87 @@
+// Reads Vitest and Jest failure blocks, so one failing test is one finding
+// instead of one per FAIL / assertion / Expected / stack line.
+const testFile = String.raw`[\w@./\\-]+\.(?:test|spec)\.[cm]?[tj]sx?`;
+const vitestFail = new RegExp(String.raw`^FAIL\s+(${testFile})\s+>\s+(.+)$`);
+const suiteFail = new RegExp(String.raw`^FAIL\s+(${testFile})(?:\s+\[\s*\1\s*\])?(?:\s+\(\d+ tests?\))?$`);
+const jestTest = /^●\s+(.+)$/;
+const location = /(?:❯|at\s+.*?\()?((?:[A-Za-z]:)?[\w@./\\-]+\.[cm]?[tj]sx?):(\d+):\d+\)?$/;
+const summary = /^(?:Test Suites:|Tests:|Snapshots:|Time:|Ran all test suites|Test Files\s|Duration\s)/;
+const normalize = value => value.replaceAll('\\', '/').replace(/^\.\//, '');
+const collapsible = /^(?:FAIL\s|●\s|AssertionError\b|Expected:|Received:|expect\(|[-+]\s|❯\s|at\s+.*:\d+:\d+\)?$)/;
+
+export function jsTestReader(all, {clean, stream, signatureFor, rules}) {
+  const results = new Map();
+  const rule = rules.find(entry => entry.id === 'js-test-failure');
+  const lineAt = i => i >= 0 && i < all.length ? clean(all[i]).replace(/^##\[error\]\s*/, '') : '';
+
+  // Assertion text and the first project location below a failure heading.
+  function detail(from, prefix) {
+    let message, expected, received, place, fallback;
+    for (let j = from + 1; j < Math.min(from + 61, all.length) && stream(all[j]) === prefix; j++) {
+      const line = lineAt(j);
+      if (vitestFail.test(line) || suiteFail.test(line) || jestTest.test(line) || summary.test(line)) break;
+      const site = location.exec(line);
+      if (site && !site[1].includes('node_modules')) {
+        const found = {path: normalize(site[1]), line: site[2]};
+        fallback ??= found;
+        if (/\.(?:test|spec)\./.test(found.path)) place ??= found;
+      }
+      if (!message && /^(?:AssertionError\b|Error:|TypeError:|ReferenceError:|expect\()/.test(line)) message = line;
+      else if (!expected && /^Expected:/.test(line)) expected = line;
+      else if (!received && /^Received:/.test(line)) received = line;
+      else if (!message && line && !/^(?:[-+]\s|❯|at\s|\d+\||\||\^)/.test(line) && j <= from + 3) message = line;
+    }
+    const parts = [message, expected, received].filter(Boolean);
+    return {text: parts.join(' '), place: place ?? fallback};
+  }
+
+  function record(index, file, name, prefix, headingIndex = index) {
+    const {text, place} = detail(headingIndex, prefix);
+    const path = place?.path ?? normalize(file);
+    const label = name === file ? normalize(file) : `${normalize(file)} > ${name}`;
+    const evidence = `${place ? `${place.path}:${place.line} ` : ''}${label}${text ? ': ' + text : ''}`;
+    const finding = {rule, code: null, path, evidence,
+      signature: signatureFor(rule.id, `${normalize(file)} ${name}`)};
+    results.set(index, finding);
+    // Collapse only the lines that restate this failure; a more specific
+    // diagnosis below (missing module, network, ...) stays visible.
+    for (let j = headingIndex + 1; j < Math.min(headingIndex + 61, all.length) && stream(all[j]) === prefix; j++) {
+      const line = lineAt(j);
+      if (vitestFail.test(line) || suiteFail.test(line) || jestTest.test(line) || summary.test(line)) break;
+      if (collapsible.test(line) && !results.has(j)) results.set(j, {duplicateOf: finding});
+    }
+    return finding;
+  }
+
+  let currentFile, currentStream, suiteIndex;
+  for (let i = 0; i < all.length; i++) {
+    const prefix = stream(all[i]);
+    if (prefix !== currentStream) { currentStream = prefix; currentFile = undefined; suiteIndex = undefined; }
+    const line = lineAt(i);
+    const vitest = vitestFail.exec(line);
+    if (vitest) { currentFile = vitest[1]; record(i, vitest[1], vitest[2].trim(), prefix); continue; }
+    const suite = suiteFail.exec(line);
+    if (suite) {
+      currentFile = suite[1];
+      suiteIndex = i;
+      // A suite that failed to run has no ● test below it; report it here.
+      // Jest's FAIL <file> is followed by ● tests, handled when they appear.
+      let hasTest = false, hasError = false;
+      for (let j = i + 1; j < Math.min(i + 21, all.length) && stream(all[j]) === prefix; j++) {
+        const next = lineAt(j);
+        if (vitestFail.test(next) || suiteFail.test(next) || summary.test(next)) break;
+        if (jestTest.test(next) && !/^● Console/.test(next)) { hasTest = true; break; }
+        if (/^(?:AssertionError\b|Error:|TypeError:|ReferenceError:|Cannot find|FAIL\s)/.test(next)) hasError = true;
+      }
+      if (!hasTest && hasError) record(i, suite[1], suite[1], prefix);
+      continue;
+    }
+    const jest = jestTest.exec(line);
+    if (jest && currentFile && !/^Console\b/.test(jest[1])) {
+      const finding = record(i, currentFile, jest[1].replaceAll(' › ', ' > ').trim(), prefix);
+      if (suiteIndex !== undefined && !results.has(suiteIndex)) results.set(suiteIndex, {duplicateOf: finding});
+      suiteIndex = undefined;
+    }
+  }
+  return results;
+}

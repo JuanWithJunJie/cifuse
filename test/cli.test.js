@@ -157,7 +157,7 @@ test('--list-parsers cannot silently ignore scan or side-effect options',async t
   assert.equal(cli('--demo','--fail-on','findings').status,1);
 });
 
-test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,8);});
+test('demo produces parseable JSON',()=>{const r=cli('--demo','--format','json');assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).summary.signals,7);});
 for(const [stack,signatures,groups] of [
   ['node',2,[['ERR_MODULE_NOT_FOUND',2],['test-failure',1]]],
   ['pytest',2,[['AssertionError',2]]],
@@ -176,7 +176,7 @@ for(const [stack,signatures,groups] of [
 test('a log path after --demo still adds a second input',()=>{
   const result=cli('--demo','examples/build.log','--format','json');
   assert.equal(result.status,0,result.stderr);
-  assert.equal(JSON.parse(result.stdout).summary.signals,16);
+  assert.equal(JSON.parse(result.stdout).summary.signals,14);
 });
 test('threshold and invalid arguments use distinct exit codes',()=>{assert.equal(cli('--demo','--fail-on','findings').status,1);for(const args of [['--nope'],['--demo','--format','xml'],['--demo','--lang','xx'],['--demo','--fail-on','new'],['--demo','--fail-on-new'],['absent.log']])assert.equal(cli(...args).status,2);});
 test('JUnit maps each error group once and preserves log evidence without excerpts',()=>{
@@ -266,9 +266,9 @@ test('Action emits counts and nested JSON artifact even when threshold fails',as
  const r=spawnSync(process.execPath,['src/action.js'],{env:{...process.env,RUNNER_TEMP:dir,CIFUSE_LOG:'examples/build.log',CIFUSE_RUN:'',CIFUSE_FAIL_ON:'findings',CIFUSE_OUTPUT:output,GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:stepOutput},encoding:'utf8'});
  assert.equal(r.status,1);
  const report=JSON.parse(await readFile(output,'utf8'));
- assert.equal(report.summary.groups,6);
+ assert.equal(report.summary.groups,5);
  assert.equal(report.errorGroups.length,4);
- assert.match(await readFile(stepOutput,'utf8'),/groups=6\nsignals=8\nnew=\nresolved=\n/);
+ assert.match(await readFile(stepOutput,'utf8'),/groups=5\nsignals=7\nnew=\nresolved=\n/);
  assert.match(await readFile(summary,'utf8'),/## TS2322 · [^\n]+ \(3\)[\s\S]*### Source file: src\/api\.ts \(2\)[\s\S]*### Source file: src\/worker\.ts \(1\)/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
