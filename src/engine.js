@@ -13,6 +13,7 @@ import {dotnetReader} from './dotnet.js';
 import {swiftReader} from './swift.js';
 import {e2eReader} from './e2e.js';
 import {helmDiagnostic} from './helm.js';
+import {bundlerReader} from './bundler.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -276,7 +277,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const e2e=e2eReader(all,{clean,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0] ?? ''});
     const readGo=goReader(all,clean), goPackages=new Map();
 const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
-const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks), jsTests=jsTestReader(all,blocks), terraform=terraformReader(all,blocks);
+const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks), jsTests=jsTestReader(all,blocks), terraform=terraformReader(all,blocks), bundler=bundlerReader(all,blocks);
 let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), readSwift=swiftReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=unwrap(raw);
@@ -305,7 +306,7 @@ let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), r
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i)??jsTests.get(i), test=tests.get(i)??e2e.get(i)??terraform.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined);
+      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i)??jsTests.get(i), test=tests.get(i)??e2e.get(i)??terraform.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined)??((!rule||broadRules.includes(rule.id)||rule.id==='missing-module')?bundler.get(i):undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
         // Older baselines hold a signature for each of these lines.

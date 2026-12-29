@@ -324,6 +324,7 @@ const tools = [
 const toolOf = (finding, file) => {
   if (finding.rule === 'maven-compilation') return 'Maven';
   if (finding.rule.startsWith('go-')) return 'Go';
+  if (finding.rule === 'bundler-error') return 'Node';
   const source = file.kind === 'source' && tools.find(([, path]) => path.test(file.path));
   return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
 };
