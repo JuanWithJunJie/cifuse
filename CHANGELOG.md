@@ -7,6 +7,7 @@
 - Add `--quiet` to suppress empty Markdown reports (#90).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
 - Read GitLab job logs with timestamps, so that they give the same groups as the plain output.
+- Do not count the pytest total as another failure when it includes subtests.
 
 ## 0.4.0
 
