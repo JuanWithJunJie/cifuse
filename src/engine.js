@@ -6,6 +6,7 @@ import {pytestReader} from './pytest.js';
 import {goReader} from './go.js';
 import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
+import {phpReader} from './php.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -255,6 +256,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
+    const php=phpReader(all,{clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''});
     let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
@@ -283,7 +285,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const dockerLine=readDocker(line), test=tests.get(i);
+      const dockerLine=readDocker(line), phpLine=php.get(i), test=tests.get(i)??((!rule||broadRules.includes(rule.id))?phpLine:undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
         // Older baselines hold a signature for each of these lines.
