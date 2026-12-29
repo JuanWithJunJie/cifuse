@@ -55,6 +55,10 @@ export function redactReport(value) {
 // original redacted signature available for comparing pre-normalization reports.
 const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z(?:\s|$))/;
 const legacyKeys = new WeakMap();
+// Local too: which baseline signature stands for which finding of an exported report.
+const matchedSignatures = new WeakMap();
+/** Map each baseline signature to the finding signature it matched in a report from exportReport(report, baseline). */
+export const baselineMatches = report => matchedSignatures.get(report) ?? new Map();
 const dropTimestamp = text => text.replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
 const cleanTimestamp = line => dropTimestamp(redact(line));
 const clean = line => cleanTimestamp(line.replace(ghColumns, ''));
@@ -132,14 +136,16 @@ function compareObservations(previous, current) {
 }
 
 function compareSignatures(previous, lookup) {
-  const existing = new Set();
+  const existing = new Set(), matches = new Map();
   let resolved = 0;
   for (const key of previous) {
     const match = lookup(key);
-    if (match) existing.add(match);
-    else resolved++;
+    if (match) {
+      existing.add(match);
+      matches.set(key, match);
+    } else resolved++;
   }
-  return {existing, resolved};
+  return {existing, resolved, matches};
 }
 
 // Rust prints "error: message" with the source span on the next line. Clippy
@@ -700,5 +706,6 @@ export async function exportReport(report,baseline){
     else delete out.testChanges;
   }
   if(out.investigation)out.investigation={...out.investigation,primarySignature:hashes.get(out.investigation.primarySignature)??null};
+  if(baseline)matchedSignatures.set(out,new Map([...comparison.matches].map(([key,signature])=>[key,hashes.get(signature)])));
   return out;
 }

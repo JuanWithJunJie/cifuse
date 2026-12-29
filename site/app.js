@@ -1,11 +1,13 @@
 import {enrich} from './src/context.js';
-import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline} from './src/engine.js';
+import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline,baselineMatches} from './src/engine.js';
 const $=id=>document.getElementById(id);
 const translations={
-source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',share:'Copiar link',samplePresets:'Carregar um log de exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com relatório anterior',baseline:'Relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare relatórios JSON para encontrar assinaturas novas e resolvidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
+source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',share:'Copiar link',samplePresets:'Carregar um log de exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com uma execução anterior',baselineLog:'Log de referência',dropBaseline:'Solte arquivos .log ou .txt de referência aqui',uploadBaseline:'Escolher logs de referência',baseline:'Ou um relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare dois logs, ou um log e um relatório JSON, para encontrar falhas novas e corrigidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
 const originals=new Map([...document.querySelectorAll('[data-i18n]')].map(el=>[el,el.innerHTML]));
 let lang='en',sources=[],baseline,report,codeFiles={};
 let toolFilter,sharedOnly=false;
+// A baseline is either a CIFuse JSON report or a second log. comparison holds what the last run compared with.
+let baselineLog,comparison;
 let generation=0,logs=0,policies=0,code=0,shared,exportStatus,logLoadState;
 const SHARE_PREFIX='#report=v1.';
 const MAX_SHARE_HASH_CHARS=8192;
@@ -106,29 +108,119 @@ async function decodeShareReport(hash){
   return parsed;
 }
 const read=async file=>new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-function language(){document.documentElement.lang=lang;document.title=lang==='en'?'CIFuse · CI failure workbench':'CIFuse · Investigação de falhas de CI';for(const [el,original] of originals){el.innerHTML=lang==='en'?original:translations[el.dataset.i18n];}$('language').textContent=lang==='en'?'PT-BR':'EN';$('language').setAttribute('aria-label',lang==='en'?'Switch language to Brazilian Portuguese':'Mudar idioma para inglês');$('log').placeholder=lang==='en'?'Paste a CI log here…':'Cole um log de CI aqui…';if(report){if(sharedOnly){render();updateExportStatus();return;}return run();}if(logLoadState)showLogLoadState(logLoadState);updateExportStatus();}
+function language(){document.documentElement.lang=lang;document.title=lang==='en'?'CIFuse · CI failure workbench':'CIFuse · Investigação de falhas de CI';for(const [el,original] of originals){el.innerHTML=lang==='en'?original:translations[el.dataset.i18n];}$('language').textContent=lang==='en'?'PT-BR':'EN';$('language').setAttribute('aria-label',lang==='en'?'Switch language to Brazilian Portuguese':'Mudar idioma para inglês');$('log').placeholder=lang==='en'?'Paste a CI log here…':'Cole um log de CI aqui…';$('baseline-log').placeholder=lang==='en'?'Paste the log of an earlier run here…':'Cole aqui o log de uma execução anterior…';if(report){if(sharedOnly){render();updateExportStatus();return;}return run();}if(logLoadState)showLogLoadState(logLoadState);updateExportStatus();}
 $('language').onclick=()=>{lang=lang==='en'?'pt-BR':'en';return language();};
 const t=(en,pt)=>lang==='en'?en:pt;
 const node=(tag,text,className)=>{const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;};
 function updateExportStatus(){const el=$('export-status');if(!exportStatus){el.textContent='';return;}const msg=shareStatusMessages[exportStatus];if(msg){el.textContent=t(msg[0],msg[1]);return;}const format=exportStatus==='json'?'JSON':'Markdown';const file=exportStatus==='json'?'cifuse-report.json':'cifuse-report.md';el.textContent=t(`${format} report download requested (${file}).`,`Download do relatório ${format} solicitado (${file}).`);}
 function setExportStatus(next){exportStatus=next;updateExportStatus();}
 function error(e){logLoadState=undefined;sharedOnly=false;generation++;shared=undefined;$('results').replaceChildren(node('p',e.message,'error'));$('state').textContent=t('Input error','Erro de entrada');report=undefined;setExportStatus();}
-async function run(){if(logLoadState==='loading')return;logLoadState=undefined;sharedOnly=false;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const selectedBaseline=baseline,selectedCode=codeFiles;const current=enrich(analyze(input,{lang,baseline:selectedBaseline}),selectedCode);
+async function run(){if(logLoadState==='loading')return;logLoadState=undefined;sharedOnly=false;const id=++generation;shared=undefined;setExportStatus();try{const input=sources.length?sources:[{name:'pasted.log',text:$('log').value}];if(!input.some(s=>s.text.trim()))throw Error(t('Add a log first.','Adicione um log primeiro.'));const selectedLog=baselineLog,selectedReport=baseline,selectedCode=codeFiles;
+  const previous=selectedLog&&analyzeBaseline(selectedLog);
+  const selectedBaseline=previous?await exportReport(previous):selectedReport;
+  const current=enrich(analyze(input,{lang,baseline:selectedBaseline}),selectedCode);
   const next=await exportReport(current,selectedBaseline);
   if(id!==generation)return;
   // A preset starts hashing immediately. If locale or optional local inputs
   // changed while hashing, re-analyze the same log with the current selection.
-  if(current.lang!==lang || selectedBaseline!==baseline || selectedCode!==codeFiles)return run();
+  if(current.lang!==lang || selectedLog!==baselineLog || selectedReport!==baseline || selectedCode!==codeFiles)return run();
   shared=next;report=current;report.summary=next.summary;
+  comparison=selectedBaseline&&compareRows(current,next,selectedBaseline,previous);
   report.testObservations=next.testObservations;report.testChanges=next.testChanges;
   current.findings.forEach((f,i)=>{f.status=next.findings[i].status;});
   setExportStatus();
   render();
 }catch(e){if(id===generation)error(e);}}
+// Reads the baseline log with the same limits as the main log and says which one is at fault.
+function analyzeBaseline(sources) {
+  try { return analyze(sources, {lang}); }
+  catch (e) { throw Error(`${t('Baseline log', 'Log de referência')}: ${e.message}`); }
+}
+
+// One row per signature: its occurrences in the baseline next to those in the current log.
+// A baseline log is still in memory, so its evidence can be shown. A JSON report only has titles.
+function compareRows(current, exported, previousReport, previous) {
+  const matches = baselineMatches(exported);
+  const before = new Map(), fixed = [];
+  const seen = new Set();
+  previousReport.findings.forEach((finding, index) => {
+    if (seen.has(finding.signature)) return;
+    seen.add(finding.signature);
+    const side = {finding: previous?.findings[index] ?? finding, count: finding.count, location: finding.locations?.[0]};
+    const match = matches.get(finding.signature);
+    if (!match) fixed.push({status: 'fixed', baseline: side});
+    // Older reports can hold several signatures for one finding, which are not extra occurrences.
+    else if (before.has(match)) before.get(match).count = undefined;
+    else before.set(match, side);
+  });
+  const rows = current.findings.map((finding, index) => ({
+    status: exported.findings[index].status,
+    baseline: before.get(exported.findings[index].signature),
+    current: {finding, count: finding.count, location: finding.locations[0]},
+  }));
+  return [...rows.filter(row => row.status === 'new'), ...fixed, ...rows.filter(row => row.status === 'existing')];
+}
+
+const statusLabel = status => ({
+  new: t('New', 'Novo'), fixed: t('Fixed', 'Corrigido'), existing: t('Unchanged', 'Inalterado'),
+}[status]);
+function badge(status, count) {
+  const el = node('span', count === undefined ? statusLabel(status) : `${statusLabel(status)} ${count}`, 'badge');
+  el.dataset.status = status;
+  return el;
+}
+
+function renderComparison() {
+  const section = node('section', '', 'comparison');
+  const {new: added, resolved, unchanged} = report.summary;
+  const counts = node('p', '', 'comparison-counts');
+  counts.append(badge('new', added), badge('fixed', resolved), badge('existing', unchanged));
+  section.append(node('h2', t('Baseline comparison', 'Comparação com a referência')), counts,
+    node('p', t('Counts are distinct failure signatures. Fixed means absent from the current log, not verified.',
+      'Os números são assinaturas de falha distintas. Corrigido significa ausente do log atual, sem verificação.'), 'notice'));
+  if (!comparison.length) return section;
+  const details = node('details', '', 'comparison-rows');
+  details.open = true;
+  const table = node('table', ''), head = node('thead', ''), body = node('tbody', ''), titles = node('tr', '');
+  for (const title of [t('Failure', 'Falha'), t('Baseline', 'Referência'), t('Current', 'Atual')]) {
+    const cell = node('th', title);
+    cell.setAttribute('scope', 'col');
+    titles.append(cell);
+  }
+  head.append(titles);
+  for (const row of comparison) {
+    const line = node('tr', ''), failure = node('td', '');
+    const {finding} = row.current ?? row.baseline;
+    // A JSON report can hold anything in these fields.
+    const title = typeof finding.title === 'string' ? finding.title.slice(0, 300) : undefined;
+    failure.append(badge(row.status), node('span', title ?? t('No details in the baseline report', 'Sem detalhes no relatório de referência'), 'comparison-title'));
+    const evidence = typeof finding.evidence === 'string' ? finding.evidence : finding.signature;
+    if (evidence !== finding.title) failure.append(node('code', evidence.slice(0, 300)));
+    line.append(failure, comparisonSide(row.baseline), comparisonSide(row.current));
+    body.append(line);
+  }
+  table.append(head, body);
+  details.append(node('summary', t('Side by side', 'Lado a lado')), table);
+  section.append(details);
+  return section;
+}
+function comparisonSide(side) {
+  const cell = node('td', '');
+  if (!side) {
+    cell.append(node('span', t('absent', 'ausente'), 'notice'));
+    return cell;
+  }
+  // Reports from other tools or versions may hold a signature and nothing else.
+  cell.append(node('span', Number.isSafeInteger(side.count) && side.count > 0 ? `×${side.count}` : t('present', 'presente'), 'comparison-count'));
+  if (typeof side.location?.file === 'string' && Number.isSafeInteger(side.location.line)) cell.append(node('div', `${side.location.file}:${side.location.line}`, 'location'));
+  return cell;
+}
+
 function renderFinding(finding, file, entry) {
   const card = node('article', '', 'finding');
-  const status = baseline && !sharedOnly ? ' · ' + t(finding.status, finding.status === 'new' ? 'novo' : 'existente') : '';
-  card.append(node('p', `×${entry.count}${status}`, 'diagnostic-count'), node('code', finding.evidence), node('p', finding.hint));
+  const count = node('p', `×${entry.count}`, 'diagnostic-count');
+  if (comparison && !sharedOnly) count.append(' ', badge(finding.status));
+  card.append(count, node('code', finding.evidence), node('p', finding.hint));
   if (finding.diagnosis?.rootCause) {
     const cause = node('p', '', 'likely-cause');
     cause.append(node('strong', t('Likely cause', 'Causa provável')), ' · ' + finding.diagnosis.rootCause.explanation);
@@ -165,7 +257,7 @@ function render() {
   $('state').textContent = t('Analysis complete', 'Análise concluída');
   const stats = report.summary;
   root.append(node('div', `${report.errorGroups.length} ${t('groups', 'grupos')} / ${stats.groups} ${t('signatures', 'assinaturas')} / ${stats.signals} ${t('signals', 'sinais')} / ${stats.lines} ${t('lines', 'linhas')}`, 'stats'));
-  if (baseline && !sharedOnly) root.append(node('p', `${stats.new} ${t('new', 'novos')} · ${stats.resolved} ${t('resolved signatures', 'assinaturas resolvidas')}`, 'stats'));
+  if (comparison && !sharedOnly) root.append(renderComparison());
   root.append(node('p', t('A quiet report does not prove a successful build.', 'A ausência de sinais não comprova sucesso.'), 'notice'));
 
   const outcomeLabel = outcome => t(outcome, outcome==='passed'?'passou':'falhou');
@@ -192,6 +284,10 @@ function render() {
     details.open = true;
     const title = group.code ? `${group.code} · ${group.title}` : group.title;
     const summary = groupSummary(title, group.count);
+    if (comparison && !sharedOnly) {
+      const statuses = new Set(group.files.flatMap(file => file.findings.map(entry => findings.get(entry.signature).status)));
+      summary.append(...['new', 'existing'].filter(status => statuses.has(status)).map(status => badge(status)));
+    }
     details.append(summary);
     const item = {element: details, counter: summary.children[1], files: []};
     groups.push(item);
@@ -296,36 +392,63 @@ function showLogLoadState(state){
   $('results').replaceChildren(node('p',loading?t('Loading log files…','Carregando arquivos de log…'):
     t('Select Analyze log to inspect the input.','Selecione Analisar log para examinar a entrada.'),'notice'));
 }
+async function readLogs(files){
+  if(files.some(f=>!/\.(?:log|txt)$/i.test(f.name)))throw Error(t('Choose .log or .txt files.','Escolha arquivos .log ou .txt.'));
+  if(files.length>100||files.reduce((s,f)=>s+f.size+new TextEncoder().encode(f.name).length,0)>MAX_BYTES)throw Error(t('Maximum 100 files / 5 MiB total.','Máximo de 100 arquivos / 5 MiB no total.'));
+  return Promise.all(files.map(async f=>({name:f.name,text:await read(f)})));
+}
+const joinLogs=logs=>logs.map(s=>`--- ${s.name} ---\n${s.text}`).join('\n');
 async function loadLogs(files){
   if(!files.length)return;
   const id=++logs;
   generation++;sharedOnly=false;shared=report=undefined;setExportStatus();sources=[];$('log').value='';showLogLoadState('loading');
   try{
-    if(files.some(f=>!/\.(?:log|txt)$/i.test(f.name)))throw Error(t('Choose .log or .txt files.','Escolha arquivos .log ou .txt.'));
-    if(files.length>100||files.reduce((s,f)=>s+f.size+new TextEncoder().encode(f.name).length,0)>MAX_BYTES)throw Error(t('Maximum 100 files / 5 MiB total.','Máximo de 100 arquivos / 5 MiB no total.'));
-    const next=await Promise.all(files.map(async f=>({name:f.name,text:await read(f)})));
+    const next=await readLogs(files);
     if(id!==logs)return;
-    generation++;shared=report=undefined;setExportStatus();sources=next;$('log').value=sources.map(s=>`--- ${s.name} ---\n${s.text}`).join('\n');showLogLoadState('ready');
+    generation++;shared=report=undefined;setExportStatus();sources=next;$('log').value=joinLogs(sources);showLogLoadState('ready');
   }catch(e){if(id===logs)error(e);}
 }
-$('files').onchange=()=>loadLogs([...$('files').files]);
-const dropZone=$('log-drop-zone');
-dropZone.ondragover=e=>{
-  if(!Array.from(e.dataTransfer?.types??[]).includes('Files'))return;
-  e.preventDefault();e.dataTransfer.dropEffect='copy';dropZone.dataset.dragging='true';
-};
-dropZone.ondragleave=()=>{dropZone.dataset.dragging='false';};
-dropZone.ondrop=e=>{
-  dropZone.dataset.dragging='false';
-  if(!Array.from(e.dataTransfer?.types??[]).includes('Files'))return;
-  e.preventDefault();
-  const files=[...e.dataTransfer.files];
+function acceptLogs(zone,input,load){
+  input.onchange=()=>load([...input.files]);
+  zone.ondragover=e=>{
+    if(!Array.from(e.dataTransfer?.types??[]).includes('Files'))return;
+    e.preventDefault();e.dataTransfer.dropEffect='copy';zone.dataset.dragging='true';
+  };
+  zone.ondragleave=()=>{zone.dataset.dragging='false';};
+  zone.ondrop=e=>{
+    zone.dataset.dragging='false';
+    if(!Array.from(e.dataTransfer?.types??[]).includes('Files'))return;
+    e.preventDefault();
+    const files=[...e.dataTransfer.files];
+    if(!files.length)return;
+    input.value='';
+    return load(files);
+  };
+}
+acceptLogs($('log-drop-zone'),$('files'),loadLogs);
+acceptLogs($('baseline-drop-zone'),$('baseline-files'),loadBaselineLogs);
+function clearBaselineLog(){baselineLog=undefined;$('baseline-log').value='';$('baseline-files').value='';}
+async function loadBaselineLogs(files){
   if(!files.length)return;
-  $('files').value='';
-  return loadLogs(files);
+  const id=++policies;
+  clearBaselineLog();baseline=undefined;$('baseline').value='';
+  try{
+    const next=await readLogs(files);
+    if(id!==policies)return;
+    baselineLog=next;$('baseline-log').value=joinLogs(next);
+    if(report&&!sharedOnly)return run();
+  }catch(e){if(id===policies)error(e);}
+}
+// Like the main log, an edited baseline needs a new analysis before it is compared.
+$('baseline-log').oninput=()=>{
+  policies++;baseline=undefined;$('baseline').value='';$('baseline-files').value='';
+  const text=$('baseline-log').value;
+  baselineLog=text.trim()?[{name:'baseline.log',text}]:undefined;
+  if(sharedOnly||logLoadState==='loading')return;
+  generation++;shared=report=undefined;setExportStatus();showLogLoadState('ready');
 };
-$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});baseline=value;if(report&&!sharedOnly)run();}catch(e){if(id===policies)error(e);}};
-$('clear-baseline').onclick=()=>{policies++;baseline=undefined;$('baseline').value='';if(report&&!sharedOnly)run();};
+$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});clearBaselineLog();baseline=value;if(report&&!sharedOnly)return run();}catch(e){if(id===policies){$('baseline').value='';error(e);}}};
+$('clear-baseline').onclick=()=>{policies++;baseline=undefined;$('baseline').value='';clearBaselineLog();if(report&&!sharedOnly)return run();};
 const sample=`Starting build (illustrative fixture)
 src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.
 src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.
@@ -394,7 +517,7 @@ async function restoreFromHash(){
     setExportStatus(key);
   }
 }
-$('clear').onclick=()=>{logLoadState=undefined;sharedOnly=false;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
+$('clear').onclick=()=>{clearBaselineLog();comparison=undefined;logLoadState=undefined;sharedOnly=false;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
 $('copy-command').onclick=async()=>{try{await navigator.clipboard.writeText('npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo');$('copy-command').textContent=t('Copied','Copiado');}catch{$('copy-command').textContent=t('Select the command to copy','Selecione o comando para copiar');}};
 language();
 await restoreFromHash();
