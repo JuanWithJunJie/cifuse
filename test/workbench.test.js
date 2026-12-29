@@ -160,7 +160,8 @@ async function loadWorkbench(options = {}) {
   const engineUrl = pathToFileURL(resolve('src/engine.js')).href;
   const appSource = (await readFile('site/app.js', 'utf8'))
     .replace("'./src/context.js'", JSON.stringify(contextUrl))
-    .replace("'./src/engine.js'", JSON.stringify(engineUrl));
+    .replace("'./src/engine.js'", JSON.stringify(engineUrl))
+    .replace("'./src/tools.js'", JSON.stringify(pathToFileURL(resolve('src/tools.js')).href));
   const moduleUrl = `data:text/javascript;base64,${Buffer.from(appSource, 'utf8').toString('base64')}#${++workbenchLoadId}`;
 
   try {
@@ -1075,6 +1076,8 @@ test('a restored shared report stays in place when a baseline log is pasted',asy
   await wb.elements.get('language').onclick();
   assert.equal(comparisonOf(wb),undefined);
   assert.ok(wb.elements.get('results').children.some(n=>n.className==='error-group'));
+});
+
 test('workbench shortcuts navigate visible groups, focus search and clear both filters', async t => {
   const wb = await loadWorkbench();
   t.after(() => wb.cleanup());

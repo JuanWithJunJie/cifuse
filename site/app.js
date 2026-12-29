@@ -1,3 +1,4 @@
+import {tools,toolOf} from './src/tools.js';
 import {enrich} from './src/context.js';
 import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline,baselineMatches} from './src/engine.js';
 const $=id=>document.getElementById(id);
@@ -312,22 +313,6 @@ function render() {
   root.append(...groups.map(group => group.element));
   if (!stats.signals) root.append(node('p', t('No known failure patterns found. Inspect the original log for unsupported errors.', 'Nenhum padrão conhecido encontrado. Inspecione o log original para erros não suportados.')));
 }
-
-// Known tools in display order. Prefer a reported source path to incidental words in the diagnostic.
-const tools = [
-  ['Maven', /\.java$/i, /\bmaven\b|\.java\b|^\[ERROR\] (?:COMPILATION|Failed to)/i],
-  ['Cargo', /\.rs$/i, /\berror\[E\d{4}\]|\.rs\b|\bcargo\b|^thread '.*' (?:\(\d+\) )?panicked at/i],
-  ['Python', /\.py$/i, /\.py\b|\b(?:mypy|pyright|pytest|pip)\b|ModuleNotFoundError|No module named|ResolutionImpossible/i],
-  ['Go', /(?:\.go|(?:^|\/)go\.(?:mod|sum))$/i, /^--- FAIL: |\.go\b|\bgo(?: (?:build|test|vet|mod)|\.(?:mod|sum))\b/],
-  ['Node', /\.[cm]?[jt]sx?$/i, /\bTS\d{4,5}\b|\b(?:npm|pnpm|yarn|node)\b|ERESOLVE|ERR_[A-Z]|\.[cm]?[jt]sx?\b|Cannot find (?:module|package)|JavaScript heap/i],
-];
-const toolOf = (finding, file) => {
-  if (finding.rule === 'maven-compilation') return 'Maven';
-  if (finding.rule.startsWith('go-')) return 'Go';
-  if (finding.rule === 'bundler-error') return 'Node';
-  const source = file.kind === 'source' && tools.find(([, path]) => path.test(file.path));
-  return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
-};
 
 // Hide findings in place so filtering preserves open sections and focus.
 function addFilters(root, groups) {

@@ -127,7 +127,7 @@ test('leaves the lines of other tools to their rules', () => {
   assert.deepEqual(rulesOf(['✘ [ERROR] TS2322: Type A is not assignable to type B. [plugin angular-compiler]', '', '    src/a.ts:1:2:']), ['type-error']);
   assert.deepEqual(rulesOf(['npm error code ERESOLVE', 'npm error ERESOLVE unable to resolve dependency tree']), ['dependency-conflict', 'dependency-conflict']);
   assert.deepEqual(rulesOf([' FAIL  tests/cart.test.ts [ tests/cart.test.ts ]',
-    'Error: Failed to resolve import "./totals" from "src/cart.ts". Does the file exist?', '  Plugin: vite:import-analysis']), ['test-failure', 'test-failure']);
+    'Error: Failed to resolve import "./totals" from "src/cart.ts". Does the file exist?', '  Plugin: vite:import-analysis']), ['js-test-failure']);
   assert.deepEqual(rulesOf(["Cannot find module './totals' from 'src/cart.js'"]), ['missing-module']);
   assert.deepEqual(rulesOf(["src/a.c:3:5: ERROR: 'x' undeclared"]), ['cpp-compilation']);
   // Wrangler uses the heading of esbuild for errors without a source file.

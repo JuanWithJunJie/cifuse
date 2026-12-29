@@ -13,6 +13,7 @@ const knownTools = new Set(toolNames);
 export function toolOf(finding, file) {
   if (finding.rule === 'maven-compilation') return 'Maven';
   if (finding.rule.startsWith('go-')) return 'Go';
+  if (['bundler-error', 'js-test-failure', 'e2e-failure'].includes(finding.rule)) return 'Node';
   const source = file.kind === 'source' && tools.find(([, path]) => path.test(file.path));
   return source?.[0] ?? tools.find(([, , evidence]) => evidence.test(finding.evidence))?.[0] ?? 'other';
 }
