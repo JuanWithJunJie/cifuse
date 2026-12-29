@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Group RSpec test failures by spec file and RuboCop offenses by cop rule (#83).
 - Compare a baseline log with the current log in the Workbench, side by side, with New, Fixed and Unchanged badges and counts (#93).
 - Group C# compiler errors by code and report failed `dotnet test` tests with their message and source file (#80).
 - Add `--quiet` to suppress empty Markdown reports (#90).

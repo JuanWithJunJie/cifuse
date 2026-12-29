@@ -20,7 +20,7 @@
 | go-compilation | `cart/cart.go:6:10: undefined: Discount` below `# package`, `FAIL package [build failed]` |
 | go-panic | `panic: …` or `fatal error: …` followed by a goroutine trace |
 | rust-panic | `thread 'name' panicked at src/lib.rs:4:5:` |
-| lint-error | ESLint `1:7  error  …  no-unused-vars` below its file, Biome `src/a.ts:1:7 lint/style/useConst` |
+| lint-error | ESLint `1:7  error  …  no-unused-vars` below its file, Biome `src/a.ts:1:7 lint/style/useConst`, RuboCop `app/order.rb:12:5: C: Style/StringLiterals: …` |
 | generic-error | error:, fatal:, nonzero GitHub exit wrapper |
 
 Rules are evaluated in this order. Add a sanitized positive fixture, a negative example and both language messages when contributing a rule. Keep general wrapper failures visible: a final nonzero exit message may be useful even when a more specific diagnostic also appears.
@@ -65,7 +65,14 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 
 ## Lint coverage
 
-- ESLint's default `stylish` output and Biome's default output are read. Errors are grouped by rule, such as `no-unused-vars` or `lint/style/noNonNullAssertion`.
+- ESLint's default `stylish` output, Biome's default output and RuboCop's default offense output are read. Errors are grouped by rule, such as `no-unused-vars`, `lint/style/useConst` or `Style/StringLiterals`.
 - An ESLint row counts only below the line with its file. A `Parsing error:` has no rule and uses `lint-error` without a code, unless a more specific rule such as `missing-module` matches. In a message of many lines, as from React Compiler rules, the rule is read from the last line.
-- Warnings are skipped, also when the run fails because of `--max-warnings` or `--error-on-warnings`.
+- Warnings are skipped for ESLint and Biome, also when the run fails because of `--max-warnings` or `--error-on-warnings`. For RuboCop, active `C`, `R`, `W`, `E` and `F` offenses are read (`[Correctable]` tags are stripped); `I` (Info) and `[Corrected]` lines are skipped.
 - A baseline compares the file, rule and message, so a lint error that only moved to another line is not new. A baseline from an older version may have stored one generic signature for the same error in several files; those errors are reported as new once.
+
+## Ruby coverage
+
+- RSpec failures are read from the `Failures:` section (`1) …` with `Failure/Error:` or Ruby backtrace frames) and from `Failed examples:` summary lines (`rspec ./spec/file_spec.rb:14 # …` or bracketed example IDs).
+- Findings use `test-failure` and group by spec file, preferring project spec frames over gem or `vendor/bundle` frames. When both `Failures:` and `Failed examples:` appear in the same run, each failing example is counted once.
+- RSpec load errors (`An error occurred while loading …`) followed by `Failure/Error:` are also reported with their file and message. Bare `rspec path:line` rerun commands outside `Failed examples:` without a `# description` are skipped.
+- RuboCop offenses (`file.rb:line:col: C: Department/CopName: …`) use `lint-error` grouped by cop name and affected Ruby files (`.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`, etc.). Non-default JSON or custom formatters are not read.
