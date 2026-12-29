@@ -32,3 +32,20 @@ test('localizes the rule title and hint', () => {
   const report = scan(fixture, {lang: 'pt-BR'});
   assert.equal(js(report)[0].title, 'Falha de teste Vitest / Jest');
 });
+
+test('a passing suite, a run summary and an unrelated FAIL each end the failure block', () => {
+  const start = 'FAIL a.test.ts\n  ● handles requests\n    Error: broken';
+  for (const end of ['PASS b.test.ts', 'Test Suites: 1 failed, 1 total', 'FAIL deployment stage']) {
+    const findings = scan(start + '\n' + end + '\n  ● a status update').findings;
+    assert.equal(js({findings}).length, 1, end);
+    assert.ok(!findings.some(f => f.evidence === 'Error: broken'), end);
+    if (end.startsWith('FAIL')) assert.ok(findings.some(f => f.evidence === end));
+  }
+});
+
+test('numbered tests keep distinct identities and prose cannot provide a stack frame', () => {
+  const input = name => 'FAIL a.test.ts > ' + name + '\nAssertionError: wrong\nSee notes.ts:8:1';
+  const groups = js(scan([input('case 1'), input('case 2'), input('case 1')].join('\n')));
+  assert.deepEqual(groups.map(f => f.count), [2, 1]);
+  assert.ok(groups.every(f => !f.evidence.includes('notes.ts')));
+});
