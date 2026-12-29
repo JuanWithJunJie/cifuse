@@ -989,3 +989,81 @@ test('a slow baseline file does not replace a newer choice',async t=>{
   await pending;
   assert.equal(previous.value,'ENOSPC');
 });
+
+test('odd fields in a JSON baseline neither break the report nor inflate occurrences',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const load=async value=>{
+    wb.elements.get('baseline').files=[logFile('odd.json',JSON.stringify(value))];
+    await wb.elements.get('baseline').onchange();
+  };
+  const odd={toString:1,valueOf:1};
+  wb.elements.get('log').value='ENOSPC';
+  await load({schemaVersion:1,findings:[
+    {signature:'x:y',title:'z'.repeat(5000),evidence:odd,count:-5,locations:[{file:'a.log',line:odd}]},
+  ]});
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(rowsOf(wb)[1],[`Fixed ${'z'.repeat(300)} x:y`,'present','absent']);
+
+  // Older versions stored several lines of one pytest failure.
+  const lines=['=== FAILURES ===','___ test_total ___','    def test_total():','>       assert 3 == 2','E       assert 3 == 2',
+    'tests/test_cart.py:5: AssertionError','=== short test summary info ===','FAILED tests/test_cart.py::test_total - assert 3 == 2'];
+  const {signature}=await import('../src/engine.js');
+  wb.elements.get('log').value=lines.join('\n');
+  await load({schemaVersion:1,findings:lines.slice(5).filter(line=>!line.startsWith('=')).map(line=>({signature:signature('test-failure',line),count:1}))});
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 0','Fixed 0','Unchanged 1']);
+  assert.equal(rowsOf(wb)[0][1],'present');
+
+  wb.elements.get('baseline').value='bad.json';
+  wb.elements.get('baseline').files=[logFile('bad.json','{')];
+  await wb.elements.get('baseline').onchange();
+  assert.equal(wb.elements.get('baseline').value,'');
+});
+
+test('the last chosen baseline wins, also while an analysis runs, and Clear session removes it',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const previous=wb.elements.get('baseline-log'),report=wb.elements.get('baseline');
+  const json=JSON.stringify(await exportReport(analyze([{name:'old.log',text:'ENOSPC'}])));
+  const chooseReport=()=>{report.files=[logFile('old.json',json)];report.value='old.json';return report.onchange();};
+  wb.elements.get('log').value=after;
+  await chooseReport();
+  await wb.elements.get('baseline-drop-zone').ondrop(fileDrop([logFile('empty.log','all good')]));
+  assert.equal(report.value,'');
+  await wb.elements.get('clear-baseline').onclick();
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+
+  await chooseReport();
+  previous.value=before;previous.oninput();
+  assert.equal(report.value,'');
+  previous.value='';previous.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+
+  const running=wb.elements.get('analyze').onclick();
+  await Promise.all([running,wb.elements.get('baseline-drop-zone').ondrop(fileDrop([logFile('before.log',before)]))]);
+  assert.deepEqual(countsOf(wb),['New 1','Fixed 1','Unchanged 1']);
+
+  wb.elements.get('clear').onclick();
+  assert.equal(previous.value,'');
+  wb.elements.get('log').value=after;
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+});
+
+test('a restored shared report stays in place when a baseline log is pasted',async t=>{
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const old=await exportReport(analyze([{name:'old.log',text:before}]));
+  const hash=await compressShareHash(await exportReport(analyze([{name:'new.log',text:after}]),old));
+  const wb=await loadWorkbench({location:{origin:'https://example.test',pathname:'/',search:'',hash}});
+  t.after(()=>wb.cleanup());
+  const previous=wb.elements.get('baseline-log');
+  previous.value=before;previous.oninput();
+  assert.equal(wb.elements.get('state').textContent,'Analysis complete');
+  await wb.elements.get('language').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+  assert.ok(wb.elements.get('results').children.some(n=>n.className==='error-group'));
+});

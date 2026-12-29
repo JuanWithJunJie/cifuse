@@ -2,7 +2,7 @@ import {enrich} from './src/context.js';
 import {analyze,markdown,MAX_BYTES,exportReport,parseBaseline,baselineMatches} from './src/engine.js';
 const $=id=>document.getElementById(id);
 const translations={
-source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',share:'Copiar link',samplePresets:'Carregar um log de exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com uma execução anterior',baselineLog:'Log de referência',baseline:'Ou um relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare dois logs, ou um log e um relatório JSON, para encontrar falhas novas e corrigidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
+source:'Código-fonte',eyebrow:'OPEN SOURCE / OFFLINE POR PRINCÍPIO',headline:'Menos tempo nos logs.<br><em>Mais entregas.</em>',intro:'Seu build falhou. Sua próxima hora não precisa.<br>Transforme logs extensos de CI em sinais agrupados, evidências exatas e um plano de investigação.',try:'Abrir bancada ↘',add:'Adicionar ao GitHub Actions →',trait1:'Sem chaves de API',trait2:'Sem upload de logs',trait3:'Sem dependências de execução',copy:'Copiar',workspace:'01 / BANCADA DE INVESTIGAÇÃO',worktitle:'Encontre por onde começar.',local:'● Processado no seu dispositivo',input:'Log de build',sample:'Carregar exemplo',share:'Copiar link',samplePresets:'Carregar um log de exemplo',paste:'Cole seu log de build',dropLogs:'Solte arquivos .log ou .txt aqui',upload:'Escolher arquivos de log',limit:'5 MiB no total · até 100 arquivos',compare:'Comparar com uma execução anterior',baselineLog:'Log de referência',dropBaseline:'Solte arquivos .log ou .txt de referência aqui',uploadBaseline:'Escolher logs de referência',baseline:'Ou um relatório JSON anterior do CIFuse',clearBaseline:'Remover referência',analyze:'Analisar log →',privacy:'Os logs ficam na memória. Credenciais comuns são ocultadas nos relatórios, mas a proteção é parcial. Revise os arquivos antes de compartilhar.',report:'Relatório de investigação',ready:'Pronto',emptyTitle:'O sinal está aí.',empty:'Carregue o exemplo ou adicione um log para encontrar padrões de falha.',clear:'Limpar sessão',f1:'Evidências antes de suposições.',f1p:'Cada sinal indica arquivo e linha. As sugestões orientam a investigação; não comprovam a causa raiz.',f2:'Pare de ler o mesmo erro.',f2p:'Revise os erros por código e depois por arquivo. Compare dois logs, ou um log e um relatório JSON, para encontrar falhas novas e corrigidas.',f3:'Um motor. Três formas de usar.',f3p:'Navegador, CLI e GitHub Action reutilizável usam as mesmas regras determinísticas. Sem modelo, conta ou backend.',community:'DESENVOLVIDO ABERTAMENTE',contribute:'Seu erro de build também cabe aqui.',contributeP:'Melhore uma regra, contribua com um log sem dados sensíveis ou mostre onde o relatório deixou passar uma evidência.',issue:'Enviar feedback →',footer:'Feito para o momento depois do check vermelho.',codeUpload:'Pasta de código e configuração (opcional, local)',codeHelp:'Até 500 arquivos / 4 MiB; 128 KiB por arquivo. node_modules, dist e .git são ignorados. Testes e correções são executados pela CLI.',limits:'Escopo e limitações'};
 const originals=new Map([...document.querySelectorAll('[data-i18n]')].map(el=>[el,el.innerHTML]));
 let lang='en',sources=[],baseline,report,codeFiles={};
 let toolFilter,sharedOnly=false;
@@ -149,8 +149,8 @@ function compareRows(current, exported, previousReport, previous) {
     const side = {finding: previous?.findings[index] ?? finding, count: finding.count, location: finding.locations?.[0]};
     const match = matches.get(finding.signature);
     if (!match) fixed.push({status: 'fixed', baseline: side});
-    // Older reports can hold several signatures for one finding.
-    else if (before.has(match)) before.get(match).count += side.count;
+    // Older reports can hold several signatures for one finding, which are not extra occurrences.
+    else if (before.has(match)) before.get(match).count = undefined;
     else before.set(match, side);
   });
   const rows = current.findings.map((finding, index) => ({
@@ -191,10 +191,11 @@ function renderComparison() {
   for (const row of comparison) {
     const line = node('tr', ''), failure = node('td', '');
     const {finding} = row.current ?? row.baseline;
-    failure.append(badge(row.status), node('span', typeof finding.title === 'string' ? finding.title
-      : t('No details in the baseline report', 'Sem detalhes no relatório de referência'), 'comparison-title'));
-    const evidence = finding.evidence ?? finding.signature;
-    if (evidence !== finding.title) failure.append(node('code', String(evidence).slice(0, 300)));
+    // A JSON report can hold anything in these fields.
+    const title = typeof finding.title === 'string' ? finding.title.slice(0, 300) : undefined;
+    failure.append(badge(row.status), node('span', title ?? t('No details in the baseline report', 'Sem detalhes no relatório de referência'), 'comparison-title'));
+    const evidence = typeof finding.evidence === 'string' ? finding.evidence : finding.signature;
+    if (evidence !== finding.title) failure.append(node('code', evidence.slice(0, 300)));
     line.append(failure, comparisonSide(row.baseline), comparisonSide(row.current));
     body.append(line);
   }
@@ -210,8 +211,8 @@ function comparisonSide(side) {
     return cell;
   }
   // Reports from other tools or versions may hold a signature and nothing else.
-  cell.append(node('span', Number.isSafeInteger(side.count) ? `×${side.count}` : t('present', 'presente'), 'comparison-count'));
-  if (typeof side.location?.file === 'string') cell.append(node('div', `${side.location.file}:${side.location.line}`, 'location'));
+  cell.append(node('span', Number.isSafeInteger(side.count) && side.count > 0 ? `×${side.count}` : t('present', 'presente'), 'comparison-count'));
+  if (typeof side.location?.file === 'string' && Number.isSafeInteger(side.location.line)) cell.append(node('div', `${side.location.file}:${side.location.line}`, 'location'));
   return cell;
 }
 
@@ -445,7 +446,7 @@ $('baseline-log').oninput=()=>{
   if(sharedOnly||logLoadState==='loading')return;
   generation++;shared=report=undefined;setExportStatus();showLogLoadState('ready');
 };
-$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});clearBaselineLog();baseline=value;if(report&&!sharedOnly)return run();}catch(e){if(id===policies)error(e);}};
+$('baseline').onchange=async()=>{const id=++policies;try{baseline=undefined;const f=$('baseline').files[0];if(!f)return;if(f.size>MAX_BYTES)throw Error(t('Baseline exceeds 5 MiB.','Referência excede 5 MiB.'));const text=await read(f);if(id!==policies)return;const value=parseBaseline(text);analyze([],{baseline:value});clearBaselineLog();baseline=value;if(report&&!sharedOnly)return run();}catch(e){if(id===policies){$('baseline').value='';error(e);}}};
 $('clear-baseline').onclick=()=>{policies++;baseline=undefined;$('baseline').value='';clearBaselineLog();if(report&&!sharedOnly)return run();};
 const sample=`Starting build (illustrative fixture)
 src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.
@@ -515,7 +516,7 @@ async function restoreFromHash(){
     setExportStatus(key);
   }
 }
-$('clear').onclick=()=>{logLoadState=undefined;sharedOnly=false;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;clearBaselineLog();comparison=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
+$('clear').onclick=()=>{clearBaselineLog();comparison=undefined;logLoadState=undefined;sharedOnly=false;generation++;logs++;policies++;code++;shared=undefined;sources=[];baseline=undefined;report=undefined;codeFiles={};$('code-files').value='';$('code-count').textContent='';$('log').value='';$('files').value='';$('baseline').value='';$('results').replaceChildren(node('p',t('Session cleared. Add a new log to begin.','Sessão limpa. Adicione um log para começar.')));$('state').textContent=t('Ready','Pronto');setExportStatus();};
 $('copy-command').onclick=async()=>{try{await navigator.clipboard.writeText('npx --yes github:brunnojob/cifuse#362f5270d5082f8776ff51dc5aa6316f34d2df89 --demo');$('copy-command').textContent=t('Copied','Copiado');}catch{$('copy-command').textContent=t('Select the command to copy','Selecione o comando para copiar');}};
 language();
 await restoreFromHash();
