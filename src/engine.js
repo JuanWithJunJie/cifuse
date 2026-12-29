@@ -7,6 +7,7 @@ import {goReader} from './go.js';
 import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
 import {phpReader} from './php.js';
+import {dotnetReader} from './dotnet.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -57,6 +58,10 @@ const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d
 const gitlabHeader = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z [\da-f]{2}[EO][ +]/;
 const unwrap = line => line.replace(ghColumns, '').replace(gitlabHeader, '');
 const legacyKeys = new WeakMap();
+// Local too: which baseline signature stands for which finding of an exported report.
+const matchedSignatures = new WeakMap();
+/** Map each baseline signature to the finding signature it matched in a report from exportReport(report, baseline). */
+export const baselineMatches = report => matchedSignatures.get(report) ?? new Map();
 const dropTimestamp = text => text.replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
 const cleanTimestamp = line => dropTimestamp(redact(line));
 const clean = line => cleanTimestamp(unwrap(line));
@@ -134,14 +139,16 @@ function compareObservations(previous, current) {
 }
 
 function compareSignatures(previous, lookup) {
-  const existing = new Set();
+  const existing = new Set(), matches = new Map();
   let resolved = 0;
   for (const key of previous) {
     const match = lookup(key);
-    if (match) existing.add(match);
-    else resolved++;
+    if (match) {
+      existing.add(match);
+      matches.set(key, match);
+    } else resolved++;
   }
-  return {existing, resolved};
+  return {existing, resolved, matches};
 }
 
 // Rust prints "error: message" with the source span on the next line. Clippy
@@ -260,7 +267,8 @@ export function analyze(sources, {lang='en', baseline}={}) {
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
     const readGo=goReader(all,clean), goPackages=new Map();
-    const php=phpReader(all,{clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''});
+    const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
+    const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks);
     let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=unwrap(raw);
@@ -289,7 +297,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const dockerLine=readDocker(line), phpLine=php.get(i), test=tests.get(i)??((!rule||broadRules.includes(rule.id))?phpLine:undefined);
+      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i), test=tests.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
         // Older baselines hold a signature for each of these lines.
@@ -370,14 +378,14 @@ export function analyze(sources, {lang='en', baseline}={}) {
     ...group,
     files: Array.from(files.values(), ({findings, ...file}) => ({...file, findings: [...findings.values()]}))
   }));
-  // Rank TypeScript codes within their original slots so unrelated CI groups keep their order.
-  const tsIndexes = [];
-  for (const [index, group] of grouped.entries()) {
-    if (/^TS\d{4,5}$/.test(group.code)) tsIndexes.push(index);
-  }
-  if (tsIndexes.length > 1) {
-    const ranked = tsIndexes.map(index => grouped[index]).sort((a, b) => b.count - a.count);
-    tsIndexes.forEach((index, position) => { grouped[index] = ranked[position]; });
+  // Rank TypeScript and C# codes within their original slots so unrelated CI groups keep their order.
+  for (const compilerCode of [/^TS\d{4,5}$/, /^CS\d{4,5}$/]) {
+    const indexes = [];
+    for (const [index, group] of grouped.entries()) {
+      if (compilerCode.test(group.code)) indexes.push(index);
+    }
+    const ranked = indexes.map(index => grouped[index]).sort((a, b) => b.count - a.count);
+    indexes.forEach((index, position) => { grouped[index] = ranked[position]; });
   }
   const delta = baseline ? deltaCounts(findings, comparison.resolved) : {new: null, resolved: null};
   const report={schemaVersion:1,lang:locale?'pt-BR':'en',summary:{files:sources.length,lines,signals:findings.reduce((n,f)=>n+f.count,0),groups:findings.length,...delta},findings,errorGroups:grouped};
@@ -699,5 +707,6 @@ export async function exportReport(report,baseline){
     else delete out.testChanges;
   }
   if(out.investigation)out.investigation={...out.investigation,primarySignature:hashes.get(out.investigation.primarySignature)??null};
+  if(baseline)matchedSignatures.set(out,new Map([...comparison.matches].map(([key,signature])=>[key,hashes.get(signature)])));
   return out;
 }

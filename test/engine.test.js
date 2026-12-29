@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport} from '../src/engine.js';
+import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport,baselineMatches,signature} from '../src/engine.js';
 import {enrich} from '../src/context.js';
 import {rules} from '../src/rules.js';
 const scan=(text,options)=>analyze([{name:'build.log',text}],options);
@@ -164,6 +164,7 @@ test('does not report Maven compilation for test failures, generic failures, or 
 
 const samples={'dependency-conflict':'npm ERR! ERESOLVE unable to resolve dependency tree','lockfile-drift':'ERR_PNPM_OUTDATED_LOCKFILE','missing-module':"Cannot find module 'foo'",'type-error':'src/a.ts(1,2): error TS2322: broken','maven-compilation':'[ERROR] COMPILATION ERROR :','kotlin-compilation':'e: file:///workspace/app/Main.kt:12:5 Unresolved reference: foo','cpp-compilation':"src/a.c:3:5: error: 'x' undeclared",'test-failure':'AssertionError: expected true','test-error':"= short test summary info =\nFAILED tests/test_cart.py::test_total - KeyError: 'total'",'permission-denied':'EACCES: access denied','network-failure':'ENOTFOUND registry.example','disk-full':'No space left on device','memory-limit':'JavaScript heap out of memory','command-missing':'tool: command not found','timeout':'TimeoutError: wait failed','go-compilation':'# demo/cart\ncart/cart.go:3:9: undefined: total','go-panic':'panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n\t/work/main.go:4 +0x1d','rust-panic':"thread 'main' panicked at src/main.rs:2:5:",'lint-error':'/work/shop/src/cart.js\n  1:7  error  Unexpected var  no-var','docker-build':'#1 [builder 2/2] RUN false\n#1 ERROR: process false failed: exit code: 1','generic-error':'fatal: unknown problem'};
 samples['phpunit-failure']='There was 1 failure:\n1) CartTest::testTotal\nFailed asserting that 1 is 2.\ntests/CartTest.php:4';
+samples['dotnet-compilation']="src/Cart.cs(10,17): error CS0103: The name 'price' does not exist in the current context [/work/shop/Shop.csproj]";
 samples['phpstan-analysis']=' ------ -----\n Line src/Cart.php\n ------ -----\n 12 Undefined method.\n ------ -----';
 for(const rule of rules)test(`recognizes ${rule.id}`,()=>assert.equal(scan(samples[rule.id]).findings[0].rule,rule.id));
 const pythonTraceback=`Traceback (most recent call last):
@@ -401,4 +402,16 @@ test('only real TypeScript diagnostic groups are ranked in their existing slots'
     'c.ts(3,1): error TS2339: another property'
   ].join('\n');
   assert.deepEqual(scan(log).errorGroups.map(group => group.code), ['TS2339', 'ENOSPC', 'TS2322']);
+});
+
+test('an exported report tells which finding each baseline signature matched', async () => {
+  const before = await exportReport(scan('ENOSPC\nError: connect ECONNREFUSED service'));
+  const next = await exportReport(scan('ENOSPC\nnpm error code ERESOLVE'), before);
+  const kept = before.findings.find(finding => finding.rule === 'disk-full').signature;
+  assert.deepEqual([...baselineMatches(next)], [[kept, kept]]);
+  // A signature from before hashing points to the same finding.
+  const flat = {schemaVersion: 1, findings: [{signature: signature('disk-full', 'ENOSPC')}]};
+  assert.deepEqual([...baselineMatches(await exportReport(scan('ENOSPC'), flat)).values()], [kept]);
+  assert.equal(baselineMatches(await exportReport(scan('ENOSPC'))).size, 0);
+  assert.ok(!('matches' in next));
 });
