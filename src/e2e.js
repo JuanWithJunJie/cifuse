@@ -22,8 +22,20 @@ export function e2eReader(all, {clean, signatureFor, rules, stream}) {
       if (runner === 'Cypress') {
         // Only attach a retry to the corresponding test. Cypress's attempt
         // rows can omit the containing suite, so accept a unique suffix.
-        const matches = [...retries].filter(([name]) => title === name || title.endsWith(' › ' + name));
-        if (matches.length === 1) count = Math.max(count, matches[0][1]);
+        if (retries.size) {
+          const delimiter = ' › ';
+          let matched = retries.get(title);
+          // Search the original title so adjacent delimiters that share a
+          // space are also considered, just as with endsWith().
+          for (let separator = title.indexOf(delimiter); separator >= 0;
+            separator = title.indexOf(delimiter, separator + 1)) {
+            const candidate = retries.get(title.slice(separator + delimiter.length));
+            if (candidate === undefined) continue;
+            if (matched !== undefined) { matched = undefined; break; }
+            matched = candidate;
+          }
+          if (matched !== undefined) count = Math.max(count, matched);
+        }
       }
       const finding = {
         rule, code: null, path,

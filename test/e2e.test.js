@@ -47,3 +47,23 @@ test('numeric title variants, moved source positions and completed Cypress specs
   assert.equal(e2e(scan([line('checkout 1',7),line('checkout 2',7)].join('\n'))).length,2);
   assert.equal(e2e(scan('Running: a.cy.js (1 of 1)\n(Results)\n1) unrelated\nAssertionError: not Cypress')).length,0);
 });
+
+test('Cypress attaches only an unambiguous retry name to a suite title', () => {
+  const run = (attempts, title = 'cart', child = 'submits') => e2e(scan([
+    'Running: a.cy.js (1 of 1)', ...attempts, '1) ' + title, child + ':',
+    'AssertionError: failed', '(Results)'
+  ].join('\n')))[0].evidence;
+  assert.match(run(['(Attempt 2 of 2) cart › submits']), /retries: 1/);
+  assert.match(run(['(Attempt 2 of 2) submits', '(Attempt 3 of 3) cart › submits']), /retries: 0/);
+  assert.match(run(['(Attempt 3 of 3) unrelated']), /retries: 0/);
+});
+
+test('Cypress retry suffixes preserve overlapping literal title separators', () => {
+  const run = attempts => e2e(scan([
+    'Running: a.cy.js (1 of 1)', ...attempts, '1) cart ›', 'submits:',
+    'AssertionError: failed', '(Results)'
+  ].join('\n')))[0].evidence;
+  assert.match(run(['(Attempt 2 of 2) submits']), /cart › › submits: .*retries: 1/);
+  assert.match(run(['(Attempt 2 of 2) submits', '(Attempt 3 of 3) › submits']), /retries: 0/);
+  assert.match(run(['(Attempt 2 of 2) cart › › submits']), /retries: 1/);
+});
