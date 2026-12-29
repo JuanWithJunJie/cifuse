@@ -64,7 +64,9 @@ export function enrich(report,files={}, {repository,commit}={}) {
   let total=0;
   for(const f of report.findings) {
     f.codeLocations=[];
-    for(const loc of f.locations)for(const location of sourceLocations(loc.context.join('\n'))) {
+    // Terraform's source line can fall outside the three-line log excerpt.
+    const excerpts=f.rule==='terraform-error' ? [f.evidence] : f.locations.map(loc=>loc.context.join('\n'));
+    for(const excerpt of excerpts)for(const location of sourceLocations(excerpt,{diagnosticOnly:f.rule==='terraform-error'})) {
       if(f.codeLocations.some(l=>l.path===location.path&&l.line===location.line))continue;
       if(++total>10000)throw Error('Too many source locations');
       if(!cache.has(location.path)&&Object.hasOwn(files,location.path))cache.set(location.path,files[location.path].split(/\r?\n/));

@@ -1,4 +1,5 @@
 import {kotlinDiagnostic} from './gradle.js';
+import {helmDiagnostic} from './helm.js';
 // File-based routers put other characters at the start of a path segment: [slug] and (shop) in
 // Next.js, +page in SvelteKit, $id in Remix. A path never starts right behind one of these.
 const route = String.raw`[\\/](?:[+$]|\[{1,2}[\w.=-]{1,100}\]{1,2}|\([\w.-]{1,100}\)(?=[\w\\/[]))`;
@@ -22,6 +23,11 @@ export function sourceLocations(text, {relativeOnly = true, diagnosticOnly = fal
     if(!allowed(path))continue;
     if (diagnosticOnly && !match[1]) {
       const prefix = text.slice(0, match.index).trimStart();
+      const helm=helmDiagnostic(text.trim());
+      if(helm?.path===path && Number(match[4] || match[6])===helm.line){
+        found.push({path,line:helm.line,column:helm.column});
+        continue;
+      }
       if (!/^(?:##\[error\]\s*)?(?:(?:error|fatal):\s*)?$/i.test(prefix) && !/\bimported from\s+$/i.test(prefix)) continue;
     }
     found.push({path, line: Number(match[2] || match[4] || match[6]), column: Number(match[5] || match[7]) || null});

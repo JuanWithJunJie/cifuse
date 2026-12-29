@@ -27,6 +27,8 @@ npx --yes github:brunnojob/cifuse#v0.4.0 novo.log --baseline anterior.json --fai
 
 Nesta cópia do repositório, `--baseline anterior.json` mostra quantas assinaturas de falha são novas, foram resolvidas ou permanecem inalteradas. Use `--fail-on-new` (equivalente a `--fail-on new`) para que a comparação falhe apenas quando houver assinaturas novas, e não quando uma falha se repetir.
 
+Para logs de plan, apply ou validate do Terraform, experimente `node bin/cifuse.js test/fixtures/terraform-failures.txt --local-details --lang pt-BR`. O exemplo agrupa dois erros do provedor na mesma instância e mantém outra instância separada. A saída local mostra o endereço do recurso, o arquivo `.tf` e a linha. O analisador exige um cabeçalho Error seguido de uma localização do Terraform. Ele lê os logs offline e não executa o Terraform.
+
 Para linhas `PASSED`/`FAILED` de testes nomeados do pytest (saída detalhada ou resumo curto), os relatórios mantêm também o identificador do teste e a primeira localização no log de cada resultado. Uma referência pode mostrar uma observação alterada quando o mesmo teste tem um resultado explícito diferente entre execuções. Isso é separado da contagem de assinaturas e não afeta `--fail-on-new`. Um teste ausente não significa que passou; resultados mistos em qualquer relatório não são classificados como alteração entre execuções. Novas execuções e investigação são necessárias para estabelecer instabilidade. Compare jobs equivalentes e revise os identificadores de testes antes de compartilhar.
 
 Experimente os exemplos sem dados sensíveis nesta cópia:
@@ -47,9 +49,13 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 `--format github` imprime um comando `::error` por grupo de erro e arquivo. `--summary` acrescenta o relatório Markdown a `GITHUB_STEP_SUMMARY` e não faz nada quando a variável não está definida. O resumo tem limite de 900 KiB. Ambos omitem trechos de logs e de código.
 
+Use `--only <ferramenta>` e `--exclude <ferramenta>` (separados por vírgula ou repetidos) para isolar ou ocultar ecossistemas (`maven`, `cargo`, `python`, `go`, `node`, `other`) em logs mistos antes de `--top` e dos formatadores. Com `--baseline`, `resolved` fica como `null` (e a coluna Resolvidas é omitida em Markdown) porque referências exportadas omitem a evidência bruta necessária para atribuir assinaturas removidas a uma ferramenta.
+
 Use `node bin/cifuse.js build.log --format junit > report.xml` para painéis de CI. O relatório gera um caso de teste com falha por grupo exibido, com contagens de ocorrências e a primeira localização no log de cada arquivo, sem trechos brutos. A ausência de sinais gera zero casos de teste e não comprova sucesso da compilação.
 
 Use `node bin/cifuse.js build.log --format sarif > report.sarif` para editores e o code scanning do GitHub. O relatório segue o SARIF 2.1.0, com um resultado por grupo de erro exibido e arquivo. Cada resultado aponta para a primeira linha que o log indica no arquivo de código e lista as demais como localizações relacionadas. Quando o log não indica um arquivo de código, aponta para a linha do log. Os trechos brutos são omitidos.
+
+Use `node bin/cifuse.js build.log --format csv > report.csv` para planilhas e ferramentas de BI. O relatório segue a RFC 4180, com as colunas `signature,tool,severity,count,location,sample` e uma linha por grupo de erro exibido, arquivo e assinatura. `tool` é o ID da regra listado por `--list-parsers`, `severity` é sempre `error` e `sample` é o código e o título do grupo, não uma linha bruta do log. `location` é o arquivo de código indicado pelo log ou, na falta dele, o arquivo de log e a linha em que a assinatura aparece pela primeira vez. O arquivo é UTF-8 sem marca de ordem de bytes. Uma célula que começa com `=`, `+`, `-`, `@`, tabulação ou quebra de linha, ou contém espaço em branco antes de um marcador de fórmula, recebe um apóstrofo inicial, para que a planilha não a execute como fórmula. Um log sem sinais gera somente a linha de cabeçalho.
 
 Use `node bin/cifuse.js build.log --copy` para copiar o relatório Markdown compartilhável para a área de transferência local. Usa `pbcopy` (macOS), `clip.exe` (Windows) ou `wl-copy`, `xclip`, `xsel` (Linux) quando disponíveis. Nunca copia trechos locais de logs ou código, mesmo com `--local-details`. O formato da saída padrão e o código de saída não mudam; a indisponibilidade da área de transferência é informada na saída de erro. Revise os caminhos e demais metadados antes de compartilhar.
 
@@ -59,7 +65,7 @@ Use `--output reports/cifuse.json` para salvar o relatório, em qualquer `--form
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
 
-Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit e SARIF, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
+Acrescente `--quiet` em scripts que só precisam do código de saída, por exemplo `node bin/cifuse.js build.log --quiet --fail-on findings`. Quando não há nada a relatar, o comando não imprime o relatório Markdown nem a confirmação de `--output`. Um relatório com sinais, observações de testes, validação ou correção continua sendo impresso. As saídas JSON, JUnit, SARIF e CSV, os arquivos de relatório, `--summary` e os códigos de saída não mudam. Uma saída vazia não comprova sucesso da compilação.
 
 Com `--repo`, o CIFuse inclui o arquivo e a linha quando consegue verificar o local no código. Os diagnósticos sem verificação ainda aparecem como anotações do job.
 

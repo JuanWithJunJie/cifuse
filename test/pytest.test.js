@@ -126,6 +126,14 @@ test('the total at the end of a run is not another failure', () => {
   assert.equal(scan('= 1 failed in 0.04s =').findings.length, 1);
 });
 
+test('a total with subtests is not another failure', () => {
+  const run = total => ['= FAILURES =', '___ test_a (i=1) ___', 'E   assert 1 == 2', 'test_a.py:4: AssertionError',
+    '= short test summary info =', 'SUBFAILED(i=1) test_a.py::test_a - assert 1 == 2', total].join('\n');
+  for (const total of ['= 1 passed, 1 subtests failed in 0.02s =', '1 subtests failed, 2 subtests passed in 0.02s',
+    '= 1 failed, 1 passed, 1 subtests failed in 61.20s (0:01:01) ='])
+    assert.deepEqual(evidence(run(total)), ['test_a.py:4 test_a[param]: assert 1 == 2'], total);
+});
+
 test('look-alike lines outside a pytest report are left to the other rules', () => {
   assert.equal(scan(['E   KeyError: 1', '___ test_a ___', "shop.py:2: KeyError", 'The docs show FAILURES and ERRORS sections'].join('\n')).findings.length, 0);
   assert.equal(scan('= PASSES =\n___ test_a ___\nE   KeyError: 1\n= 1 passed in 0.01s =').findings.length, 0);

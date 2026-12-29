@@ -33,6 +33,8 @@ npx --yes github:brunnojob/cifuse#v0.4.0 next.log --baseline report.json --fail-
 
 In this checkout, `--baseline report.json` shows how many distinct failure signatures are new, resolved or unchanged. Use `--fail-on-new` (the same as `--fail-on new`) to fail the comparison only for new signatures, not for repeated occurrences.
 
+For Terraform plan, apply or validate logs, try `node bin/cifuse.js test/fixtures/terraform-failures.txt --local-details`. The example groups two provider errors for the same instance while keeping a different instance separate. Look for the resource address and the `.tf` file and line in the local output. The parser requires an Error header followed by a Terraform source location. It reads logs offline and never runs Terraform.
+
 For explicit named pytest `PASSED`/`FAILED` lines (verbose or short-summary output), reports also keep the test ID and first log location per outcome. A baseline can show a changed observation when the same test has a different explicit outcome across runs. This is separate from signature counts and does not affect `--fail-on-new`. An absent test is not a pass; mixed outcomes within either report are not classified as a change across runs. Reruns and investigation are necessary to establish flakiness. Use equivalent jobs and review test IDs before sharing.
 
 Try the sanitized fixtures in this checkout:
@@ -53,9 +55,13 @@ node bin/cifuse.js build.log --repo . --format github --summary
 
 `--format github` prints one `::error` command per error group and file. `--summary` appends the Markdown report to `GITHUB_STEP_SUMMARY` and does nothing when it is unset. The summary stops at 900 KiB. Both omit log and source excerpts.
 
+Use `--only <tool>` and `--exclude <tool>` (comma-separated or repeatable) to isolate or hide ecosystems (`maven`, `cargo`, `python`, `go`, `node`, `other`) in mixed logs before `--top` and output formatters run. When combined with `--baseline`, `resolved` is set to `null` (and the Resolved column is omitted in Markdown) because exported baselines drop raw log evidence needed to scope removed signatures by tool.
+
 Run `node bin/cifuse.js build.log --format junit > report.xml` for CI dashboards. This produces one failing testcase per displayed error group, with occurrence counts and the first log location for each file, without raw excerpts. No findings produce zero testcases, not proof of a successful build.
 
 Run `node bin/cifuse.js build.log --format sarif > report.sarif` for editors and GitHub code scanning. This produces SARIF 2.1.0 with one result per displayed error group and file. A result points to the first line that the log names in a source file and lists the others as related locations. When the log names no source file, it points to the log line. Raw excerpts are omitted.
+
+Run `node bin/cifuse.js build.log --format csv > report.csv` for spreadsheets and BI tools. This produces RFC 4180 CSV with the columns `signature,tool,severity,count,location,sample` and one row per displayed error group, file and signature. `tool` is the rule ID from `--list-parsers`, `severity` is always `error`, and `sample` is the group's code and title, not a raw log line. `location` is the source file that the log names, or else the log file and the line where the signature first appears. The file is UTF-8 without a byte order mark. A cell that starts with `=`, `+`, `-`, `@`, a tab or a line break, or has whitespace before a formula marker, gets a leading apostrophe, so a spreadsheet does not run it as a formula. A log without findings produces the header row only.
 
 Run `node bin/cifuse.js build.log --copy` to copy the shared Markdown report to your local clipboard. It uses `pbcopy` (macOS), `clip.exe` (Windows), or `wl-copy`, `xclip`, `xsel` (Linux) when available. It never copies local log or source excerpts, even with `--local-details`. The normal stdout format and exit code do not change; an unavailable clipboard is reported on stderr. Review paths and other metadata before sharing.
 
@@ -65,7 +71,7 @@ Use `--output reports/cifuse.json` to write the report in any `--format` to a fi
 node bin/cifuse.js build.log --format json --output reports/cifuse.json
 ```
 
-Add `--quiet` in scripts that only need the exit code, for example `node bin/cifuse.js build.log --quiet --fail-on findings`. When there is nothing to report, it prints no Markdown report and no `--output` confirmation. A report with findings, test observations, validation or repair results is still printed. JSON, JUnit and SARIF output, report files, `--summary` and exit codes do not change. An empty output does not prove a successful build.
+Add `--quiet` in scripts that only need the exit code, for example `node bin/cifuse.js build.log --quiet --fail-on findings`. When there is nothing to report, it prints no Markdown report and no `--output` confirmation. A report with findings, test observations, validation or repair results is still printed. JSON, JUnit, SARIF and CSV output, report files, `--summary` and exit codes do not change. An empty output does not prove a successful build.
 
 With `--repo`, CIFuse attaches file and line when it can verify the source location. Unverified findings still appear as job annotations.
 

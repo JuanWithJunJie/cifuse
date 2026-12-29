@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport,baselineMatches,signature} from '../src/engine.js';
 import {enrich} from '../src/context.js';
 import {rules} from '../src/rules.js';
@@ -102,7 +104,7 @@ test('falls back to the input log when the finding has no source file', () => {
 test('uses an explicit Rust source span or test file and keeps the original log line', () => {
   const report = scan('error[E0308]: mismatched types\n  --> src/lib.rs:4:9\nFAIL tests/app.test.ts\nAssertionError: false');
   assert.deepEqual(report.errorGroups.map(group => group.files.map(file => [file.kind, file.path])), [
-    [['source', 'src/lib.rs']], [['source', 'tests/app.test.ts'], ['log', 'build.log']]
+    [['source', 'src/lib.rs']], [['source', 'tests/app.test.ts']]
   ]);
   assert.equal(report.errorGroups[0].files[0].findings[0].firstLocation.line, 1);
 });
@@ -160,10 +162,38 @@ test('does not report Maven compilation for test failures, generic failures, or 
   assert.equal(success.summary.groups, 0);
 });
 
-const samples={'dependency-conflict':'npm ERR! ERESOLVE unable to resolve dependency tree','lockfile-drift':'ERR_PNPM_OUTDATED_LOCKFILE','missing-module':"Cannot find module 'foo'",'type-error':'src/a.ts(1,2): error TS2322: broken','maven-compilation':'[ERROR] COMPILATION ERROR :','kotlin-compilation':'e: file:///workspace/app/Main.kt:12:5 Unresolved reference: foo','cpp-compilation':"src/a.c:3:5: error: 'x' undeclared",'test-failure':'AssertionError: expected true','test-error':"= short test summary info =\nFAILED tests/test_cart.py::test_total - KeyError: 'total'",'permission-denied':'EACCES: access denied','network-failure':'ENOTFOUND registry.example','disk-full':'No space left on device','memory-limit':'JavaScript heap out of memory','command-missing':'tool: command not found','timeout':'TimeoutError: wait failed','go-compilation':'# demo/cart\ncart/cart.go:3:9: undefined: total','go-panic':'panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n\t/work/main.go:4 +0x1d','rust-panic':"thread 'main' panicked at src/main.rs:2:5:",'lint-error':'/work/shop/src/cart.js\n  1:7  error  Unexpected var  no-var','docker-build':'#1 [builder 2/2] RUN false\n#1 ERROR: process false failed: exit code: 1','generic-error':'fatal: unknown problem'};
+const samples={
+  'dependency-conflict':'npm ERR! ERESOLVE unable to resolve dependency tree',
+  'lockfile-drift':'ERR_PNPM_OUTDATED_LOCKFILE',
+  'missing-module':"Cannot find module 'foo'",
+  'type-error':'src/a.ts(1,2): error TS2322: broken',
+  'maven-compilation':'[ERROR] COMPILATION ERROR :',
+  'kotlin-compilation':'e: file:///workspace/app/Main.kt:12:5 Unresolved reference: foo',
+  'cpp-compilation':"src/a.c:3:5: error: 'x' undeclared",
+  'swift-compilation':'Sources/App/main.swift:12:5: error: cannot find \'userName\' in scope',
+  'test-failure':'AssertionError: expected true',
+  'test-error':"= short test summary info =\nFAILED tests/test_cart.py::test_total - KeyError: 'total'",
+  'permission-denied':'EACCES: access denied',
+  'network-failure':'ENOTFOUND registry.example',
+  'disk-full':'No space left on device',
+  'memory-limit':'JavaScript heap out of memory',
+  'command-missing':'tool: command not found',
+  'timeout':'TimeoutError: wait failed',
+  'go-compilation':'# demo/cart\ncart/cart.go:3:9: undefined: total',
+  'go-panic':'panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n\t/work/main.go:4 +0x1d',
+  'rust-panic':"thread 'main' panicked at src/main.rs:2:5:",
+  'lint-error':'/work/shop/src/cart.js\n  1:7  error  Unexpected var  no-var',
+  'docker-build':'#1 [builder 2/2] RUN false\n#1 ERROR: process false failed: exit code: 1',
+  'generic-error':'fatal: unknown problem'
+};
 samples['phpunit-failure']='There was 1 failure:\n1) CartTest::testTotal\nFailed asserting that 1 is 2.\ntests/CartTest.php:4';
 samples['dotnet-compilation']="src/Cart.cs(10,17): error CS0103: The name 'price' does not exist in the current context [/work/shop/Shop.csproj]";
+samples['js-test-failure']='FAIL  src/cart.test.ts > cart > adds items\nAssertionError: expected 3 to be 2\n \u276f src/cart.test.ts:12:19';
+samples['terraform-error']='│ Error: Invalid expression\n│\n│   on main.tf line 8:';
+samples['bundler-error']='✘ [ERROR] Unexpected ";"\n\n    src/cart.js:3:12:';
 samples['phpstan-analysis']=' ------ -----\n Line src/Cart.php\n ------ -----\n 12 Undefined method.\n ------ -----';
+samples['e2e-failure']='1) [chromium] › tests/cart.spec.ts:7:5 › checkout ───\nTimeoutError: waiting\n1 failed';
+samples['helm-kubernetes-validation']='Error: template: shop/templates/deployment.yaml:4:6: nil pointer evaluating interface {}.name';
 for(const rule of rules)test(`recognizes ${rule.id}`,()=>assert.equal(scan(samples[rule.id]).findings[0].rule,rule.id));
 const pythonTraceback=`Traceback (most recent call last):
   File "app/main.py", line 3, in <module>
@@ -266,6 +296,33 @@ test('wrapped GitHub logs still compare with raw and hashed pre-normalization ba
     assert.deepEqual([shared.summary.new,shared.summary.resolved,shared.summary.unchanged], [1,1,1]);
     assert.deepEqual(shared.findings.map(({status,count}) => [status,count]), [['existing',2],['new',1]]);
     assert.doesNotMatch(JSON.stringify(shared), /linux-test|windows-test/);
+  }
+});
+
+const gitlab = text => text.split('\n').map((line, i) =>
+  `2026-12-27T10:00:${String(i % 60).padStart(2, '0')}.123456Z ${i % 2 ? '01E' : '00O'} ${line}`).join('\n');
+
+test('GitLab job log timestamps do not change the report', () => {
+  for (const name of ['cargo', 'go', 'lint', 'pytest']) {
+    const plain = readFileSync(new URL(`./fixtures/${name}-failures.txt`, import.meta.url), 'utf8');
+    assert.deepEqual(scan(gitlab(plain)), scan(plain), name);
+  }
+});
+
+test('only a complete GitLab line header is removed', () => {
+  const evidence = text => scan(text).findings.map(f => f.evidence);
+  assert.deepEqual(evidence('2026-12-27T10:00:00.123456Z 0fE+Error: bad'), ['Error: bad']);
+  assert.deepEqual(evidence('2026-12-27T10:00:00.123456Z 01X Error: bad'), ['01X Error: bad']);
+  assert.deepEqual(evidence('01O Error: bad'), ['01O Error: bad']);
+});
+
+test('a baseline that kept the GitLab stream still matches', async () => {
+  const line = '2026-12-27T10:00:00.123456Z 01O Error: bad', old = 'generic-error:01o error: bad';
+  const hash = 'sha256:' + createHash('sha256').update(old).digest('hex');
+  for (const signature of [old, hash]) {
+    const baseline = {schemaVersion: 1, findings: [{signature}]};
+    const {summary} = await exportReport(scan(line, {baseline}), baseline);
+    assert.deepEqual([summary.new, summary.resolved, summary.unchanged], [0, 0, 1]);
   }
 });
 

@@ -7,7 +7,14 @@ import {goReader} from './go.js';
 import {kotlinReader} from './kotlin.js';
 import {cppReader} from './cpp.js';
 import {phpReader} from './php.js';
+import {jsTestReader} from './js-tests.js';
+import {terraformReader} from './terraform.js';
 import {dotnetReader} from './dotnet.js';
+import {swiftReader} from './swift.js';
+import {e2eReader} from './e2e.js';
+import {helmDiagnostic} from './helm.js';
+import {bundlerReader} from './bundler.js';
+import {rubyReader} from './ruby.js';
 export const MAX_BYTES = 5 * 1024 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 // Colours and cursor moves, then links and window titles with their text, then short
@@ -53,6 +60,10 @@ export function redactReport(value) {
 // GitHub CLI logs prefix lines with job, step and a UTC timestamp. Keep the
 // original redacted signature available for comparing pre-normalization reports.
 const ghColumns = /^[^\t]+\t[^\t]+\t\ufeff?(?=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z(?:\s|$))/;
+// GitLab job logs start each line with a UTC timestamp, a stream number, O or E for the
+// output it came from, and "+" when the line continues the one before.
+const gitlabHeader = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z [\da-f]{2}[EO][ +]/;
+const unwrap = line => line.replace(ghColumns, '').replace(gitlabHeader, '');
 const legacyKeys = new WeakMap();
 // Local too: which baseline signature stands for which finding of an exported report.
 const matchedSignatures = new WeakMap();
@@ -60,7 +71,7 @@ const matchedSignatures = new WeakMap();
 export const baselineMatches = report => matchedSignatures.get(report) ?? new Map();
 const dropTimestamp = text => text.replace(/^\d{4}-\d\d-\d\d[T ][\d:.]+Z?\s*/, '').trim();
 const cleanTimestamp = line => dropTimestamp(redact(line));
-const clean = line => cleanTimestamp(line.replace(ghColumns, ''));
+const clean = line => cleanTimestamp(unwrap(line));
 const signatureFor = (rule, cleanLine) =>
   rule + ':' + cleanLine.replace(/\b\d+(?:\.\d+)?(?:ms|s|m)?\b/g, '#').replace(/\s+/g, ' ').toLowerCase();
 
@@ -155,6 +166,8 @@ const lintRule = rules.find(rule => rule.id === 'lint-error');
 const dockerRule = rules.find(rule => rule.id === 'docker-build');
 const kotlinRule = rules.find(rule => rule.id === 'kotlin-compilation');
 const cppRule = rules.find(rule => rule.id === 'cpp-compilation');
+const swiftRule = rules.find(rule => rule.id === 'swift-compilation');
+const helmRule = rules.find(rule => rule.id === 'helm-kubernetes-validation');
 const broadRules = ['generic-error', 'test-failure'];
 function rustDiagnostic(line, all, index) {
   if (!rustError.test(line) || !/^-->\s+\S/.test(clean(all[index + 1] ?? ''))) return;
@@ -262,15 +275,16 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const all=source.text.split(/\r?\n/,100001-lines); lines+=all.length;
     if(lines>100000||all.some(line=>line.length>16384))throw Error('Log exceeds line limits');
     const readLint=lintReader(all,clean), tests=pytestReader(all,{clean,classify,signatureFor,rules});
+    const e2e=e2eReader(all,{clean,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0] ?? ''});
     const readGo=goReader(all,clean), goPackages=new Map();
-    const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
-    const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks);
-    let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), dockerStream='';
+const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
+const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks), jsTests=jsTestReader(all,blocks), terraform=terraformReader(all,blocks), bundler=bundlerReader(all,blocks), ruby=rubyReader(all,blocks);
+let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), readSwift=swiftReader(), dockerStream='';
     for (let i=0;i<all.length;i++) {
-      const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=raw.slice(prefix.length);
+      const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=unwrap(raw);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();readSwift=swiftReader();}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -293,7 +307,7 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
-      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i), test=tests.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined);
+      const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i)??jsTests.get(i)??ruby.get(i), test=tests.get(i)??e2e.get(i)??terraform.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined)??((!rule||broadRules.includes(rule.id)||rule.id==='missing-module')?bundler.get(i):undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
         // Older baselines hold a signature for each of these lines.
@@ -305,6 +319,26 @@ export function analyze(sources, {lang='en', baseline}={}) {
       if(kotlin?.path){kotlin.path=redact(kotlin.path);kotlin.evidence=redact(kotlin.evidence);}
       // A more specific diagnosis wins, such as a full disk reported by the compiler.
       const cppLine=readCpp(line), cpp=test||docker||go||kotlin||lint||(rule&&!broadRules.includes(rule.id))?undefined:cppLine;
+      const swiftLine=readSwift(line), swift=test||docker||go||kotlin||cpp||lint||(rule&&!broadRules.includes(rule.id))?undefined:swiftLine;
+if(swift?.path){swift.path=redact(swift.path);swift.evidence=redact(swift.evidence);}
+      const helm=test||docker||go||kotlin||cpp||swift||lint||(rule&&!broadRules.includes(rule.id))?undefined:helmDiagnostic(line);
+      // Helm's schema header is identical for every failure. Include the
+      // following chart and bullet diagnostics (bounded, within this stream)
+      // so different schema failures are not all collapsed into one finding.
+      if(helm?.schema){
+        const details=[];
+        for(let j=i+1;j<Math.min(i+31,all.length);j++){
+          if((ghColumns.exec(all[j])?.[0]??'')!==prefix)break;
+          const next=clean(all[j]);
+          if(!/^(?:[\w.-]+:|-[ \t]+\S.*)$/.test(next))break;
+          if(details.join('\n').length+next.length>1000)break;
+          details.push(next);
+        }
+        if(details.length){
+          helm.detail += '\n'+details.join('\n');
+          helm.evidence = helm.detail;
+        }
+      }
       if(docker?.skip || lint?.warning)continue;
       if(docker){rule=dockerRule;code=docker.code===null?null:'Docker exit '+docker.code;lint=undefined;}
 
@@ -326,15 +360,17 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       if(kotlin){rule=kotlinRule;code=null;}
       if(cpp){rule=cppRule;code=null;}
+      if(swift){rule=swiftRule;code=null;}
+      if(helm){rule=helmRule;code=null;}
       if(test)({rule,code}=test);
-      const found=test??kotlin??cpp??lint;
+      const found=test??kotlin??cpp??swift??helm??lint;
       if(!rule)continue;
       const rust=rule.id==='generic-error'?rustDiagnostic(line,all,i):undefined;
       if(rust){
         rule=compilerRule;
         code??=rust.code;
       }
-      const key=test?test.signature:kotlin||cpp?signatureFor(rule.id,(kotlin??cpp).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      const key=test?test.signature:kotlin||cpp||swift?signatureFor(rule.id,(kotlin??cpp??swift).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):helm?signatureFor(`${rule.id}:${helm.path??''}`,helm.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
@@ -360,9 +396,28 @@ export function analyze(sources, {lang='en', baseline}={}) {
       }
       item.count++;
       const locationIndex = item.locations.length < 10 ? item.locations.length : undefined;
-      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??line.length,1200))>5_000_000)
+      if(locationIndex!==undefined&&(retained+=logFile.length+Math.min(docker?.detail.length??kotlin?.evidence.length??cpp?.evidence.length??swift?.evidence.length??helm?.evidence.length??line.length,1200))>5_000_000)
         throw Error('Report exceeds evidence budget');
-      if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(x.replace(ghColumns, '')).slice(0,1200))});
+      if (locationIndex !== undefined) item.locations.push({file:logFile,line:i+1,context:all.slice(Math.max(0,i-1),i+2).map(x=>redact(unwrap(x)).slice(0,1200))});
+      if (swift?.path && locationIndex !== undefined) {
+  item.codeLocations ??= [];
+
+  if (
+    item.codeLocations.length < 10 &&
+    !item.codeLocations.some(location =>
+      location.path === swift.path &&
+      location.line === swift.line &&
+      location.column === swift.column
+    )
+  ) {
+    item.codeLocations.push({
+      path: swift.path,
+      line: swift.line,
+      column: swift.column,
+      verified: false
+    });
+  }
+}
       const sourcePath = docker ? undefined : found ? found.path : reportedFile(line.slice(0, 1200), all[i + 1]?.slice(0, 1200), rule.id);
       recordError(errorGroups, item, code, sourcePath, logFile, i + 1, locationIndex);
     }
@@ -411,10 +466,11 @@ function appendEvidence(rows, finding, locations, pt, sourcePath, details, color
     const first = locations[0];
     const context = first?.context;
     const active = first?.line === 1 ? 0 : 1;
-    if (finding.rule === 'docker-build') rows.push('  > ' + terminalText(finding.evidence));
+    const showEvidence = ['docker-build', 'terraform-error'].includes(finding.rule);
+    if (showEvidence) rows.push('  > ' + terminalText(finding.evidence));
     if (context?.length) {
       context.forEach((line, i) => rows.push((i === active ? '  > ' : '    ') + terminalText(line)));
-    } else if (finding.rule !== 'docker-build') rows.push('  > ' + terminalText(finding.evidence));
+    } else if (!showEvidence) rows.push('  > ' + terminalText(finding.evidence));
     rows.push('');
   }
   if (finding.diagnosis?.rootCause) {
@@ -424,7 +480,7 @@ function appendEvidence(rows, finding, locations, pt, sourcePath, details, color
   for (const location of finding.codeLocations || []) {
     if (sourcePath && sourcePath !== location.path) continue;
     const verified = location.verified ? (pt ? 'verificado' : 'verified') : (pt ? 'não verificado' : 'unverified');
-    rows.push(`- ${pt ? 'Código' : 'Code'}: ${escapeMd(location.path)}:${location.line} (${verified})${location.url ? ' ' + location.url : ''}`);
+    rows.push(`- ${pt ? 'Código' : 'Code'}: ${escapeMd(location.path)}:${location.line}${location.column ? ':' + location.column : ''} (${verified})${location.url ? ' ' + location.url : ''}`);
     if (details && location.verified)
       for (const line of location.snippet) rows.push(`    ${line.line}: ${terminalText(line.text)}`);
   }
@@ -532,6 +588,30 @@ export function sarif(report, {top} = {}) {
     }]
   };
 }
+// RFC 4180: a cell with a comma, a quote or a line break is quoted, and its quotes are doubled.
+// A semicolon is quoted too, because some spreadsheet locales split cells on it.
+// Keep formula-like text literal even when a spreadsheet trims leading whitespace.
+const csvCell = value => {
+  const text = String(value).toWellFormed().replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
+  const safe = /^[\t\r\n]|^\s*[=+@-]/u.test(text) ? "'" + text : text;
+  return /[",;\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
+};
+/** RFC 4180 CSV with one row per error group, file and signature. */
+export function csv(report, {top} = {}) {
+  const rows = [['signature', 'tool', 'severity', 'count', 'location', 'sample']];
+  for (const group of limitGroups(report.errorGroups, top).groups) {
+    const sample = group.code ? `${group.code} · ${group.title}` : group.title;
+    for (const file of group.files) {
+      for (const entry of file.findings) {
+        // One signature can cover several lines of a source file, so only a log location has a line.
+        // The line is added after redacting, or a name such as secret.log would hide it.
+        const location = redact(file.path) + (file.kind === 'log' ? ':' + entry.firstLocation.line : '');
+        rows.push([entry.signature, group.rule, 'error', entry.count, location, redact(sample)]);
+      }
+    }
+  }
+  return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+}
 export function annotations(report, {top} = {}) {
   const pt = report.lang === 'pt-BR';
   const findings = new Map(report.findings.map(finding => [finding.signature, finding]));
@@ -582,9 +662,9 @@ function renderReport(report, details, {top, color = false} = {}) {
   const {new: added, resolved, unchanged} = report.summary;
   if (unchanged != null) rows.push(
     pt ? '**Comparação de assinaturas**' : '**Signature comparison**', '',
-    pt ? '| Novas | Resolvidas | Inalteradas |' : '| New | Resolved | Unchanged |',
-    '| ---: | ---: | ---: |',
-    `| ${added} | ${resolved} | ${unchanged} |`, ''
+    ...(resolved == null
+      ? [pt ? '| Novas | Inalteradas |' : '| New | Unchanged |', '| ---: | ---: |', `| ${added} | ${unchanged} |`, '']
+      : [pt ? '| Novas | Resolvidas | Inalteradas |' : '| New | Resolved | Unchanged |', '| ---: | ---: | ---: |', `| ${added} | ${resolved} | ${unchanged} |`, ''])
   );
   const outcomeLabel = outcome => pt ? (outcome==='passed'?'passou':'falhou') : outcome;
   const evidenceLabel = location => `${escapeMd(location.file)}:${location.line}`;

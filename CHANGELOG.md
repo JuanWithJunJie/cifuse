@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+- Group unresolved imports, syntax errors and missing exports from Vite, webpack and esbuild builds with their source file and position (#78).
+- Group RSpec test failures by spec file and RuboCop offenses by cop rule (#83).
 - Compare a baseline log with the current log in the Workbench, side by side, with New, Fixed and Unchanged badges and counts (#93).
+- Group Vitest and Jest failures by test, with file, line and assertion, instead of one finding per FAIL/Expected/stack line (#76).
+
 - Group C# compiler errors by code and report failed `dotnet test` tests with their message and source file (#80).
 - Add `--quiet` to suppress empty Markdown reports (#90).
+- Add `--format csv` to export error groups as RFC 4180 CSV for spreadsheets (#88).
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
+- Read GitLab job logs with timestamps, so that they give the same groups as the plain output.
+- Do not count the pytest total as another failure when it includes subtests.
 
 ## 0.4.0
 

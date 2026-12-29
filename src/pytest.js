@@ -3,7 +3,7 @@
 const section = /^=+ (FAILURES|ERRORS|short test summary info) =+$/;
 const runStart = /^=+ test session starts =+$/;
 // "=== 2 failed, 1 passed in 0.04s ===", with -q without the signs around it.
-const runEnd = /^(?:=+ )?(?:no tests ran|\d+ [a-z]+(?:, \d+ [a-z]+)*) in [\d.]+s(?: \([\d:]+\))?(?: =+)?$/;
+const runEnd = /^(?:=+ )?(?:no tests ran|\d+ (?:subtests )?[a-z]+(?:, \d+ (?:subtests )?[a-z]+)*) in [\d.]+s(?: \([\d:]+\))?(?: =+)?$/;
 const heading = /^_+ (?!_)(.+?) _+$/;
 const captured = /^-{3,} .+ -{3,}$/;
 const errorLine = /^E(?:\s+(.*))?$/;

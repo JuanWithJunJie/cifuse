@@ -41,8 +41,35 @@ export const rules = [
       'Corrija o primeiro erro do compilador em cada arquivo listado, pois os seguintes podem ser consequência dele. Se faltar um tipo ou namespace, verifique as diretivas using, as referências de pacotes e o framework de destino. Reproduza com a mesma versão do SDK do .NET.'
     ]
   },
+  // Never matches a line by itself: bundler.js reads the reports of Vite, webpack and esbuild.
+  {
+    id:'bundler-error',
+    match:/(?!)/,
+    title:['Frontend bundle failure','Falha no bundle de frontend'],
+    hint:[
+      'Open the reported file and fix the syntax or the export at that position. If the code is valid, check that the bundler has the loader or plugin for this file type. Reproduce with the same build command and bundler version.',
+      'Abra o arquivo indicado e corrija a sintaxe ou o export nessa posição. Se o código for válido, verifique se o bundler tem o loader ou plugin para esse tipo de arquivo. Reproduza com o mesmo comando de build e a mesma versão do bundler.'
+    ]
+  },
   {id:'phpunit-failure', match:/(?!)/, title:['PHPUnit test failure','Falha de teste PHPUnit'], hint:['Run the named PHPUnit test in isolation and inspect the reported source line and first assertion or exception.','Execute o teste PHPUnit indicado isoladamente e examine a linha informada e a primeira asserção ou exceção.']},
+  // terraform.js requires a matching file and line in the same diagnostic.
+  {id:'terraform-error', match:/(?!)/,
+    title:['Terraform configuration or provider error','Erro de configuração ou provedor do Terraform'],
+    hint:['Check the reported resource and source line. Run terraform validate, then review a new plan before applying.',
+      'Confira o recurso e a linha indicados. Execute terraform validate e revise um novo plano antes de aplicar.']},
   {id:'phpstan-analysis', match:/(?!)/, title:['PHPStan analysis failure','Falha de análise PHPStan'], hint:['Inspect the reported file and line, then rerun PHPStan with the same configuration and analysis level.','Examine o arquivo e a linha informados e execute o PHPStan novamente com a mesma configuração e nível de análise.']},
+  // Never matches a line by itself: swift.js reads compiler diagnostics.
+  {
+    id:'swift-compilation',
+    match:/(?!)/,
+    title:['Swift compilation failure','Falha de compilação Swift'],
+    hint:[
+      'Inspect the Swift compiler errors (file, line, column) and fix the reported source location. Reproduce locally with the same Swift or Xcode build command.',
+      'Inspecione os erros do compilador Swift (arquivo, linha, coluna) e corrija a localização indicada. Reproduza localmente com o mesmo comando de build do Swift ou Xcode.'
+    ]
+  },
+  {id:'e2e-failure', match:/(?!)/, title:['Browser end-to-end test failed','Teste de ponta a ponta no navegador falhou'], hint:['Inspect the named spec, assertion and retry attempts. Run the test alone with the same browser and check readiness before increasing the timeout.','Inspecione a especificação, a asserção e as tentativas indicadas. Execute o teste isoladamente no mesmo navegador e verifique a prontidão antes de aumentar o tempo limite.']},
+  {id:'js-test-failure', match:/(?!)/, title:['Vitest / Jest test failure','Falha de teste Vitest / Jest'], hint:['Run the named test in isolation and compare the expected and received values at the reported line.','Execute o teste indicado isoladamente e compare os valores esperado e recebido na linha informada.']},
   {id:'test-failure', match:/^note: test did not panic as expected\b|AssertionError\b|\bFAIL(?:ED)?\s+\S|Expected:.*Received:|\bassert .*==/i, title:['Test assertion failed','Asserção de teste falhou'], hint:['Run the named test in isolation, then with the full suite. Compare expected and actual values; a failed assertion alone does not prove flakiness.','Execute o teste isoladamente e depois com a suíte completa. Compare valores esperados e reais; uma falha isolada não comprova instabilidade.']},
   // Never matches a line by itself either: pytest.js reads the tracebacks and the summary.
   {id:'test-error', match:/(?!)/, title:['Test stopped with an error','Teste interrompido por um erro'], hint:['Open the reported line and read the exception, then run the named test alone. An error during setup or teardown comes from a fixture, not from the test itself.','Abra a linha indicada e leia a exceção; depois execute o teste isoladamente. Um erro no setup ou no teardown vem de uma fixture, não do próprio teste.']},
@@ -53,6 +80,15 @@ export const rules = [
   {id:'command-missing', match:/command not found|is not recognized as an internal or external command/i, title:['Required command is unavailable','Comando necessário indisponível'], hint:['Install or set up the required tool explicitly and verify its version and PATH in this job.','Instale ou configure a ferramenta explicitamente e verifique sua versão e o PATH neste job.']},
   {id:'timeout', match:/TimeoutError|timed out after|exceeded.*timeout|operation timed out/i, title:['Operation timed out','Tempo limite excedido'], hint:['Inspect the operation and its readiness dependencies. Measure duration before raising the timeout; this may be a slow or unavailable service.','Inspecione a operação e seus serviços dependentes. Meça a duração antes de aumentar o timeout; o serviço pode estar lento ou indisponível.']},
   {id:'rust-panic', match:/^thread '[^']*' (?:\(\d+\) )?panicked at\b/, title:['Rust code panicked','Código Rust gerou um panic'], hint:['Open the reported location and read the panic message below it. For a test, run it alone with cargo test and its full name; set RUST_BACKTRACE=1 when the panic comes from a helper.','Abra a localização indicada e leia a mensagem do panic logo abaixo. Se for um teste, execute-o isoladamente com cargo test e o nome completo; defina RUST_BACKTRACE=1 quando o panic vier de uma função auxiliar.']},
+  {
+    id:'helm-kubernetes-validation',
+    match:/(?!)/,
+    title:['Helm / Kubernetes manifest validation failure','Falha de validação de manifesto Helm / Kubernetes'],
+    hint:[
+      'Inspect the reported chart template or manifest. Reproduce with the same Helm values or kubectl dry-run options; check missing values, YAML syntax and schema field types.',
+      'Examine o template do chart ou manifesto indicado. Reproduza com os mesmos valores do Helm ou opções de dry-run do kubectl; verifique valores ausentes, sintaxe YAML e tipos dos campos do schema.'
+    ]
+  },
   {id:'docker-build', match:/(?!)/, title:['Docker build failure','Falha na construção Docker'], hint:['Inspect the failing Dockerfile instruction and its log context. Verify build-context paths for COPY/ADD or reproduce the RUN command and check its exit code.','Examine a instrução do Dockerfile que falhou e o contexto do log. Verifique os caminhos do contexto de construção para COPY/ADD ou reproduza o comando RUN e verifique seu código de saída.']},
   // The next two never match a line by themselves: go.js reads these reports, which span several lines.
   {
