@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport} from '../src/engine.js';
+import {analyze,redact,redactReport,markdown,MAX_BYTES,exportReport,baselineMatches,signature} from '../src/engine.js';
 import {enrich} from '../src/context.js';
 import {rules} from '../src/rules.js';
 const scan=(text,options)=>analyze([{name:'build.log',text}],options);
@@ -373,4 +373,16 @@ test('only real TypeScript diagnostic groups are ranked in their existing slots'
     'c.ts(3,1): error TS2339: another property'
   ].join('\n');
   assert.deepEqual(scan(log).errorGroups.map(group => group.code), ['TS2339', 'ENOSPC', 'TS2322']);
+});
+
+test('an exported report tells which finding each baseline signature matched', async () => {
+  const before = await exportReport(scan('ENOSPC\nError: connect ECONNREFUSED service'));
+  const next = await exportReport(scan('ENOSPC\nnpm error code ERESOLVE'), before);
+  const kept = before.findings.find(finding => finding.rule === 'disk-full').signature;
+  assert.deepEqual([...baselineMatches(next)], [[kept, kept]]);
+  // A signature from before hashing points to the same finding.
+  const flat = {schemaVersion: 1, findings: [{signature: signature('disk-full', 'ENOSPC')}]};
+  assert.deepEqual([...baselineMatches(await exportReport(scan('ENOSPC'), flat)).values()], [kept]);
+  assert.equal(baselineMatches(await exportReport(scan('ENOSPC'))).size, 0);
+  assert.ok(!('matches' in next));
 });

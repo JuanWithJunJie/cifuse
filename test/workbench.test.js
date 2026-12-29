@@ -53,7 +53,7 @@ let workbenchLoadId=0;
 async function loadWorkbench(options = {}) {
   const html = await readFile('site/index.html', 'utf8');
   const ids = [
-    'language', 'log', 'files', 'log-drop-zone', 'baseline', 'clear-baseline', 'code-files',
+    'language', 'log', 'files', 'log-drop-zone', 'baseline', 'baseline-log', 'baseline-drop-zone', 'baseline-files', 'clear-baseline', 'code-files',
     'code-count', 'analyze', 'state', 'results', 'json', 'markdown', 'share', 'clear',
     'sample', 'copy-command', 'export-status', 'sample-node', 'sample-go', 'sample-pytest', 'sample-rust', 'sample-docker',
   ];
@@ -840,4 +840,230 @@ test('a failing optional source read keeps the sample editable and blocks stale 
   assert.equal(wb.elements.get('state').textContent,'Analysis complete');
   wb.elements.get('json').onclick();
   assert.equal(JSON.parse(wb.blobs.at(-1).parts[0]).context.sourceFiles,0);
+});
+
+const deepText=n=>typeof n==='string'?n:n.textContent+n.children.map(deepText).join(' ');
+const comparisonOf=wb=>wb.elements.get('results').children.find(n=>n.className==='comparison');
+const countsOf=wb=>comparisonOf(wb).children.find(n=>n.className==='comparison-counts').children.map(n=>n.textContent);
+const rowsOf=wb=>comparisonOf(wb).children.find(n=>n.className==='comparison-rows').children[1].children[1].children
+  .map(row=>row.children.map(cell=>deepText(cell).replace(/\s+/g,' ').trim()));
+const before=[
+  "src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+  "src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+  'Error: connect ECONNREFUSED 127.0.0.1:5432',
+].join('\n');
+const after=[
+  "src/api.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+  'npm error code ERESOLVE',
+].join('\n');
+
+test('a pasted baseline log is compared side by side with badges and counts in both languages',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  for(const id of ['baseline-log','baseline-drop-zone','baseline-files'])assert.match(wb.html,new RegExp(`id="${id}"`));
+  const previous=wb.elements.get('baseline-log'),log=wb.elements.get('log');
+  previous.value=before;previous.oninput();
+  log.value=after;log.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 1','Fixed 1','Unchanged 1']);
+  const rows=rowsOf(wb);
+  assert.equal(rows.length,3);
+  assert.match(rows[0][0],/^New .*npm error code ERESOLVE$/);
+  assert.deepEqual(rows[0].slice(1),['absent','×1 pasted.log:2']);
+  assert.match(rows[1][0],/^Fixed .*ECONNREFUSED 127\.0\.0\.1:5432$/);
+  assert.deepEqual(rows[1].slice(1),['×1 baseline.log:3','absent']);
+  assert.match(rows[2][0],/^Unchanged .*TS2322/);
+  assert.deepEqual(rows[2].slice(1),['×2 baseline.log:1','×1 pasted.log:1']);
+  // The failure groups below carry the same badges.
+  const groups=wb.elements.get('results').children.filter(n=>n.className==='error-group');
+  assert.deepEqual(groups.map(g=>g.children[0].children.slice(2).map(n=>n.textContent)).sort(),[['New'],['Unchanged']]);
+
+  await wb.elements.get('language').onclick();
+  assert.deepEqual(countsOf(wb),['Novo 1','Corrigido 1','Inalterado 1']);
+  assert.match(deepText(comparisonOf(wb)),/Comparação com a referência.*Referência.*Atual.*ausente/);
+  assert.doesNotMatch(deepText(comparisonOf(wb)),/Fixed|Unchanged|absent/);
+  assert.match(previous.placeholder,/Cole aqui/);
+});
+
+test('a baseline log gives the same exported report as its JSON report',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const exported=()=>{wb.elements.get('json').onclick();return JSON.parse(wb.blobs.at(-1).parts[0]);};
+  wb.elements.get('baseline-files').files=[logFile('baseline.log',before)];
+  await wb.elements.get('baseline-files').onchange();
+  assert.match(wb.elements.get('baseline-log').value,/--- baseline\.log ---/);
+  wb.elements.get('log').value=after;
+  await wb.elements.get('analyze').onclick();
+  const fromLog=exported();
+  assert.deepEqual([fromLog.summary.new,fromLog.summary.resolved,fromLog.summary.unchanged],[1,1,1]);
+  assert.doesNotMatch(JSON.stringify(fromLog),/ECONNREFUSED/);
+
+  // Choosing the JSON report replaces the log and updates the shown report.
+  const report=JSON.stringify(await exportReport(analyze([{name:'baseline.log',text:before}])));
+  wb.elements.get('baseline').files=[logFile('report.json',report)];
+  await wb.elements.get('baseline').onchange();
+  assert.equal(wb.elements.get('baseline-log').value,'');
+  assert.deepEqual(exported(),fromLog);
+  const [,fixed]=rowsOf(wb);
+  assert.match(fixed[0],/^Fixed \S/);
+  assert.doesNotMatch(fixed[0],/ECONNREFUSED/);
+  assert.deepEqual(fixed.slice(1),['×1 baseline.log:3','absent']);
+});
+
+test('a dropped baseline updates the shown comparison, and clearing it removes the comparison',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  wb.elements.get('log').value=after;
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+  const zone=wb.elements.get('baseline-drop-zone');
+  const drop=fileDrop([logFile('one.log',before),logFile('two.txt','npm error code ERESOLVE')]);
+  zone.ondragover(drop);
+  assert.equal(zone.dataset.dragging,'true');
+  await zone.ondrop(drop);
+  assert.equal(zone.dataset.dragging,'false');
+  assert.deepEqual(countsOf(wb),['New 0','Fixed 1','Unchanged 2']);
+  assert.equal(wb.elements.get('log').value,after);
+  // An edited baseline is not compared until the next analysis.
+  const previous=wb.elements.get('baseline-log');
+  previous.value='ENOSPC';previous.oninput();
+  assert.equal(comparisonOf(wb),undefined);
+  assert.match(wb.elements.get('results').textContent,/Analyze log/);
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 2','Fixed 1','Unchanged 0']);
+  await wb.elements.get('clear-baseline').onclick();
+  assert.equal(previous.value,'');
+  assert.equal(comparisonOf(wb),undefined);
+  assert.equal(wb.elements.get('state').textContent,'Analysis complete');
+});
+
+test('a baseline without failures marks everything as new, and a fixed build lists what it fixed',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const previous=wb.elements.get('baseline-log'),log=wb.elements.get('log');
+  previous.value='all good';previous.oninput();
+  log.value=after;log.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 2','Fixed 0','Unchanged 0']);
+  previous.value=before;previous.oninput();
+  log.value='all good';log.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 0','Fixed 2','Unchanged 0']);
+  assert.equal(rowsOf(wb).length,2);
+  previous.value='  ';previous.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+});
+
+test('invalid baseline logs name the baseline, and older flat reports still get rows',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const previous=wb.elements.get('baseline-log'),results=wb.elements.get('results');
+  wb.elements.get('log').value=after;
+  previous.value='x'.repeat(20000);previous.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.match(results.textContent,/^Baseline log: Log exceeds line limits/);
+  let reads=0;
+  await wb.elements.get('baseline-drop-zone').ondrop(fileDrop([{name:'log.zip',size:1,arrayBuffer:async()=>{reads++;return new ArrayBuffer(1);}}]));
+  assert.equal(reads,0);
+  assert.match(results.textContent,/\.log.*\.txt/);
+
+  const flat=JSON.stringify({schemaVersion:1,findings:[{signature:'disk-full:enospc'},{signature:'disk-full:enospc'}]});
+  wb.elements.get('baseline').files=[logFile('old.json',flat)];
+  await wb.elements.get('baseline').onchange();
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 2','Fixed 1','Unchanged 0']);
+  assert.deepEqual(rowsOf(wb)[2],['Fixed No details in the baseline report disk-full:enospc','present','absent']);
+});
+
+test('a slow baseline file does not replace a newer choice',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  let finish;
+  const slow={name:'slow.log',size:1,arrayBuffer:()=>new Promise(resolve=>{finish=resolve;})};
+  const previous=wb.elements.get('baseline-log');
+  const pending=wb.elements.get('baseline-drop-zone').ondrop(fileDrop([slow]));
+  previous.value='ENOSPC';previous.oninput();
+  finish(new TextEncoder().encode('old').buffer);
+  await pending;
+  assert.equal(previous.value,'ENOSPC');
+});
+
+test('odd fields in a JSON baseline neither break the report nor inflate occurrences',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const load=async value=>{
+    wb.elements.get('baseline').files=[logFile('odd.json',JSON.stringify(value))];
+    await wb.elements.get('baseline').onchange();
+  };
+  const odd={toString:1,valueOf:1};
+  wb.elements.get('log').value='ENOSPC';
+  await load({schemaVersion:1,findings:[
+    {signature:'x:y',title:'z'.repeat(5000),evidence:odd,count:-5,locations:[{file:'a.log',line:odd}]},
+  ]});
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(rowsOf(wb)[1],[`Fixed ${'z'.repeat(300)} x:y`,'present','absent']);
+
+  // Older versions stored several lines of one pytest failure.
+  const lines=['=== FAILURES ===','___ test_total ___','    def test_total():','>       assert 3 == 2','E       assert 3 == 2',
+    'tests/test_cart.py:5: AssertionError','=== short test summary info ===','FAILED tests/test_cart.py::test_total - assert 3 == 2'];
+  const {signature}=await import('../src/engine.js');
+  wb.elements.get('log').value=lines.join('\n');
+  await load({schemaVersion:1,findings:lines.slice(5).filter(line=>!line.startsWith('=')).map(line=>({signature:signature('test-failure',line),count:1}))});
+  await wb.elements.get('analyze').onclick();
+  assert.deepEqual(countsOf(wb),['New 0','Fixed 0','Unchanged 1']);
+  assert.equal(rowsOf(wb)[0][1],'present');
+
+  wb.elements.get('baseline').value='bad.json';
+  wb.elements.get('baseline').files=[logFile('bad.json','{')];
+  await wb.elements.get('baseline').onchange();
+  assert.equal(wb.elements.get('baseline').value,'');
+});
+
+test('the last chosen baseline wins, also while an analysis runs, and Clear session removes it',async t=>{
+  const wb=await loadWorkbench();
+  t.after(()=>wb.cleanup());
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const previous=wb.elements.get('baseline-log'),report=wb.elements.get('baseline');
+  const json=JSON.stringify(await exportReport(analyze([{name:'old.log',text:'ENOSPC'}])));
+  const chooseReport=()=>{report.files=[logFile('old.json',json)];report.value='old.json';return report.onchange();};
+  wb.elements.get('log').value=after;
+  await chooseReport();
+  await wb.elements.get('baseline-drop-zone').ondrop(fileDrop([logFile('empty.log','all good')]));
+  assert.equal(report.value,'');
+  await wb.elements.get('clear-baseline').onclick();
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+
+  await chooseReport();
+  previous.value=before;previous.oninput();
+  assert.equal(report.value,'');
+  previous.value='';previous.oninput();
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+
+  const running=wb.elements.get('analyze').onclick();
+  await Promise.all([running,wb.elements.get('baseline-drop-zone').ondrop(fileDrop([logFile('before.log',before)]))]);
+  assert.deepEqual(countsOf(wb),['New 1','Fixed 1','Unchanged 1']);
+
+  wb.elements.get('clear').onclick();
+  assert.equal(previous.value,'');
+  wb.elements.get('log').value=after;
+  await wb.elements.get('analyze').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+});
+
+test('a restored shared report stays in place when a baseline log is pasted',async t=>{
+  const {analyze,exportReport}=await import('../src/engine.js');
+  const old=await exportReport(analyze([{name:'old.log',text:before}]));
+  const hash=await compressShareHash(await exportReport(analyze([{name:'new.log',text:after}]),old));
+  const wb=await loadWorkbench({location:{origin:'https://example.test',pathname:'/',search:'',hash}});
+  t.after(()=>wb.cleanup());
+  const previous=wb.elements.get('baseline-log');
+  previous.value=before;previous.oninput();
+  assert.equal(wb.elements.get('state').textContent,'Analysis complete');
+  await wb.elements.get('language').onclick();
+  assert.equal(comparisonOf(wb),undefined);
+  assert.ok(wb.elements.get('results').children.some(n=>n.className==='error-group'));
 });
