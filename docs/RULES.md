@@ -47,7 +47,7 @@ The Python forms must start the log line after timestamp and whitespace cleanup.
 - Output captured from a test is read line by line, like the rest of the log. So are tracebacks with `--tb=line` and `--tb=native`, which can repeat a failure of the summary.
 ## Browser E2E coverage
 
-- Numbered Playwright failure blocks and Cypress's default failing-test summary are grouped by spec and test title. Playwright browser/project names keep different projects separate.
+- Numbered Playwright failure blocks and Cypress's default failing-test summary are grouped by spec and test title. Playwright browser/project names keep different projects separate. Failures without a project name are grouped too.
 - A finding includes the first assertion/timeout reason in the block and explicitly observed retry numbers. Progress and repeated retry details are not counted as additional findings.
 - Other reporter formats and retry counts not printed in the log are not inferred.
 
