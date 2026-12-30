@@ -2,6 +2,7 @@
 import {redact} from './engine.js';
 import {sourceLocations} from './locations.js';
 export {sourceLocations} from './locations.js';
+export const relativeImportExtensions=Object.freeze(['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js','/index.jsx']);
 export function inspectImports(files) {
   const paths=new Set(Object.keys(files)),diagnostics=[],byCase=new Map();
   for(const path of paths){
@@ -15,11 +16,11 @@ export function inspectImports(files) {
     for(const m of text.matchAll(/\b(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s*)(['"])(\.[^'"\n]+)\1/g)) {
       const specifier=m[2],parts=(path.slice(0,path.lastIndexOf('/')+1)+specifier).split('/'),normalized=[];
       for(const part of parts){if(part==='..')normalized.pop();else if(part&&part!=='.')normalized.push(part);}
-      const target=normalized.join('/'),extensions=['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js','/index.jsx'];
+      const target=normalized.join('/');
       // TypeScript commonly imports emitted .js paths while the source is .ts.
       const emitted=/\.[cm]?js$/.test(target)?[target.replace(/\.js$/,'.ts').replace(/\.mjs$/,'.mts').replace(/\.cjs$/,'.cts')]:[];
-      if(extensions.some(ext=>paths.has(target+ext))||emitted.some(p=>paths.has(p)))continue;
-      const matches=[...new Set(extensions.flatMap(ext=>byCase.get((target+ext).toLowerCase())||[]))];
+      if(relativeImportExtensions.some(ext=>paths.has(target+ext))||emitted.some(p=>paths.has(p)))continue;
+      const matches=[...new Set(relativeImportExtensions.flatMap(ext=>byCase.get((target+ext).toLowerCase())||[]))];
       if(diagnostics.length>=2000)throw Error('Too many import diagnostics');
       line+=text.slice(offset,m.index).split('\n').length-1;offset=m.index;
       diagnostics.push({path,line,specifier,status:matches.length===1?'case-mismatch':matches.length>1?'ambiguous':'unresolved-in-supplied-files',candidates:matches});
