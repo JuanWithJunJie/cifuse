@@ -2,7 +2,8 @@
 // Cypress's default Mocha-style output. Progress and summary lines are not
 // independent findings; keep only the first reason with the named test.
 const playwright = /^(?:\d+\)\s+)?\[([^\]]+)\]\s+›\s+(.+?\.(?:[cm]?[jt]sx?)):(\d+):(\d+)\s+›\s+(.+?)\s*─+$/;
-const numberedPlaywright = /^\d+\)\s+\[([^\]]+)\]\s+›\s+(.+?\.(?:[cm]?[jt]sx?)):(\d+):(\d+)\s+›\s+(.+)$/;
+// Without configured projects, Playwright starts the title with the file.
+const numberedPlaywright = /^\d+\)\s+(?:\[([^\]]+)\]\s+›\s+)?(.+?\.(?:[cm]?[jt]sx?)):(\d+):(\d+)\s+›\s+(.+?)(?:\s*─+)?$/;
 const cypressSpec = /^Running:\s+(.+?\.(?:[cm]?[jt]sx?))\s+\(\d+ of \d+\)$/;
 const cypressTitle = /^\d+\)\s+(.+)$/;
 const cypressAttempt = /^\(?Attempt (\d+) of \d+\)?\s+(.+)$/i;
@@ -60,7 +61,7 @@ export function e2eReader(all, {clean, signatureFor, rules, stream}) {
       finish();
       const [, project, file, row, column, name] = pw, path = normalize(file);
       spec = undefined;
-      block = {runner: 'Playwright', path, position: `${path}:${row}:${column}`, title: `[${project}] › ${name}`,
+      block = {runner: 'Playwright', path, position: `${path}:${row}:${column}`, title: project ? `[${project}] › ${name}` : name,
         index, reasons: [], duplicate: [], retries: 0};
       continue;
     }
