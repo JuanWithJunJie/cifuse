@@ -1,6 +1,6 @@
 export const rules = [
-  {id:'dependency-conflict', match:/ERESOLVE|unable to resolve dependency tree|ResolutionImpossible/i, title:['Dependency resolution conflict','Conflito de dependências'], hint:['Compare the requested and peer dependency ranges. Update compatible versions together and regenerate the lockfile with the project package manager.','Compare as versões exigidas pelas dependências e peers. Atualize versões compatíveis em conjunto e regenere o lockfile com o gerenciador do projeto.']},
-  {id:'lockfile-drift', match:/ERR_PNPM_OUTDATED_LOCKFILE|npm ci.*(?:in sync|package-lock)|package\.json and.{0,512}lock.{0,512}not in sync|frozen.lockfile.*(?:outdated|not up.to.date)/i, title:['Manifest and lockfile disagree','Manifesto e lockfile divergentes'], hint:['Regenerate the lockfile locally using the same package manager version as CI, review the diff, and commit it with the manifest.','Regenere o lockfile localmente com a mesma versão do gerenciador usada no CI, revise o diff e faça o commit com o manifesto.']},
+  {id:'dependency-conflict', match:/ERESOLVE|unable to resolve dependency tree|ResolutionImpossible|^(?:##\[error\]\s*)?ERR_PNPM_PEER_DEP_ISSUES(?:\s|:|$)/i, title:['Dependency resolution conflict','Conflito de dependências'], hint:['Compare the requested and peer dependency ranges. Update compatible versions together and regenerate the lockfile with the project package manager.','Compare as versões exigidas pelas dependências e peers. Atualize versões compatíveis em conjunto e regenere o lockfile com o gerenciador do projeto.']},
+  {id:'lockfile-drift', match:/ERR_PNPM_OUTDATED_LOCKFILE|^(?:##\[error\]\s*)?ERR_PNPM_NO_LOCKFILE(?:\s|:|$)|^(?:##\[error\]\s*)?(?:➤\s*)?YN0028:\s*(?:│\s*)?\S|^(?:##\[error\]\s*)?(?:error\s+)?Your lockfile needs to be updated,\s*but yarn was run with\s+[`'"]?--frozen-lockfile[`'"]?|npm ci.*(?:in sync|package-lock)|package\.json and.{0,512}lock.{0,512}not in sync|frozen.lockfile.*(?:outdated|not up.to.date)/i, title:['Manifest and lockfile disagree','Manifesto e lockfile divergentes'], hint:['Regenerate the lockfile locally using the same package manager version as CI, review the diff, and commit it with the manifest.','Regenere o lockfile localmente com a mesma versão do gerenciador usada no CI, revise o diff e faça o commit com o manifesto.']},
   {id:'missing-module', match:/Cannot find module|Cannot find package|Module not found:|ERR_MODULE_NOT_FOUND|^(?:[a-z_]\w*\.)*ModuleNotFoundError:|^(?:(?:[a-z_]\w*\.)*\w*Error:\s*)?No module named\b/i, title:['Module could not be resolved','Módulo não encontrado'], hint:['Check the module name, declared dependencies, workspace install step and case-sensitive paths. Confirm the import exists on a clean checkout.','Verifique o nome, dependências declaradas, instalação do workspace e maiúsculas nos caminhos. Confirme o import em um checkout limpo.']},
   {id:'type-error', match:/(?:error )?TS\d{4,5}:|\b(?:mypy|pyright)\b.*error:|error\[E\d{4}\]/i, title:['Static type or compiler diagnostic','Erro de tipos ou compilação'], hint:['Inspect the diagnostic at the reported source location. Reproduce with the same compiler version and configuration before changing types.','Inspecione o diagnóstico na localização indicada. Reproduza com a mesma versão e configuração do compilador antes de alterar tipos.']},
   {
@@ -115,14 +115,50 @@ export const rules = [
 ];
 
 const codes = {
-  'dependency-conflict': /\b(ERESOLVE)\b/i,
-  'lockfile-drift': /\b(ERR_PNPM_OUTDATED_LOCKFILE)\b/i,
+  'dependency-conflict': /\b(ERESOLVE|ERR_PNPM_PEER_DEP_ISSUES)\b/i,
+  'lockfile-drift': /\b(ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_NO_LOCKFILE|YN0028)\b/i,
   'missing-module': /\b((?:ERR_)?MODULE_NOT_FOUND)\b/i,
   'type-error': /\b(TS\d{4,5}):/i,
   'permission-denied': /\b(EACCES)\b/i,
   'network-failure': /\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT)\b/i,
   'disk-full': /\b(ENOSPC)\b/i
 };
+
+const packageManagerHints = {
+  'lockfile-drift': [
+    [/\bERR_PNPM_(?:OUTDATED_LOCKFILE|NO_LOCKFILE)\b|pnpm-lock\.yaml|\bpnpm\b/i, [
+      'Run pnpm install locally with the CI pnpm version to generate or update pnpm-lock.yaml, review the diff, and commit it with package.json.',
+      'Execute pnpm install localmente com a mesma versão do pnpm do CI para gerar ou atualizar pnpm-lock.yaml, revise o diff e faça o commit com o package.json.'
+    ]],
+    [/\bYN0028\b|yarn\.lock|\byarn\b/i, [
+      'Run yarn install locally with the CI Yarn version to update yarn.lock, review the diff, and commit it with package.json.',
+      'Execute yarn install localmente com a mesma versão do Yarn do CI para atualizar yarn.lock, revise o diff e faça o commit com o package.json.'
+    ]],
+    [/\bnpm\b|package-lock\.json|npm-shrinkwrap\.json/i, [
+      'Run npm install locally with the CI npm version to update package-lock.json, review the diff, and commit it with package.json before rerunning npm ci.',
+      'Execute npm install localmente com a mesma versão do npm do CI para atualizar package-lock.json, revise o diff e faça o commit com o package.json antes de executar npm ci novamente.'
+    ]]
+  ],
+  'dependency-conflict': [
+    [/\bERR_PNPM_PEER_DEP_ISSUES\b|\bpnpm\b/i, [
+      'Inspect the unmet peer dependencies reported by pnpm, install or align compatible versions in package.json, and update pnpm-lock.yaml with pnpm install.',
+      'Inspecione as peer dependencies não atendidas informadas pelo pnpm, instale ou alinhe versões compatíveis no package.json e atualize pnpm-lock.yaml com pnpm install.'
+    ]],
+    [/\bERESOLVE\b|\bnpm\b/i, [
+      'Compare the conflicting peer dependency ranges reported by npm, align compatible versions in package.json, and regenerate package-lock.json with npm install.',
+      'Compare as faixas conflitantes de peer dependencies informadas pelo npm, alinhe versões compatíveis no package.json e regenere package-lock.json com npm install.'
+    ]]
+  ]
+};
+
+export function hintFor(rule, line, locale) {
+  const specific = packageManagerHints[rule.id];
+  if (specific) {
+    const match = specific.find(([pattern]) => pattern.test(line));
+    if (match) return match[1][locale];
+  }
+  return rule.hint[locale];
+}
 
 export function errorCode(rule, line) {
   const compiler = /\berror\s+(TS\d{4,5}):|\berror\[(E\d{4})\]/i.exec(line);

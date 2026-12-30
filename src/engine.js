@@ -1,4 +1,4 @@
-import {errorCode, rules} from './rules.js';
+import {errorCode, hintFor, rules} from './rules.js';
 import {sourceLocations} from './locations.js';
 import {lintReader} from './lint.js';
 import {dockerReader} from './docker.js';
@@ -279,12 +279,12 @@ export function analyze(sources, {lang='en', baseline}={}) {
     const readGo=goReader(all,clean), goPackages=new Map();
 const blocks={clean,classify,signatureFor,rules,stream:raw=>ghColumns.exec(raw)?.[0]??''};
 const php=phpReader(all,blocks), dotnet=dotnetReader(all,blocks), jsTests=jsTestReader(all,blocks), terraform=terraformReader(all,blocks), bundler=bundlerReader(all,blocks), ruby=rubyReader(all,blocks);
-let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), readSwift=swiftReader(), dockerStream='';
+let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), readSwift=swiftReader(), dockerStream='', yarnLockfileKey;
     for (let i=0;i<all.length;i++) {
       const raw=all[i], prefix=ghColumns.exec(raw)?.[0] ?? '', unwrapped=unwrap(raw);
       // A combined GitHub CLI log reuses BuildKit step IDs across jobs and steps.
       // Do not let one stream's incomplete step describe another stream's error.
-      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();readSwift=swiftReader();}
+      if(prefix!==dockerStream){dockerStream=prefix;readDocker=dockerReader();readKotlin=kotlinReader();readCpp=cppReader();readSwift=swiftReader();yarnLockfileKey=undefined;}
       const line=cleanTimestamp(unwrapped), outcome=testOutcome(line);
       if(outcome){
         let observation=observations.get(outcome.key);
@@ -307,6 +307,12 @@ let readDocker=dockerReader(), readKotlin=kotlinReader(), readCpp=cppReader(), r
       if(outcome?.outcome==='passed')continue;
       let {rule,code}=classify(line);
       const formerRule=rule;
+      if(yarnLockfileKey&&/^(?:##\[error\]\s*)?(?:➤\s*)?YN0000:\s*(?:·\s*)?(?:Yarn \d|Done in )/.test(line))yarnLockfileKey=undefined;
+      if(yarnLockfileKey&&/^(?:##\[error\]\s*)?(?:➤\s*)?YN0000:\s*(?:·\s*)?Failed with errors\b/.test(line)){
+        if(rule)rememberAlias(signature(rule.id,line),yarnLockfileKey);
+        yarnLockfileKey=undefined;
+        continue;
+      }
       const dockerLine=readDocker(line), blockLine=php.get(i)??dotnet.get(i)??jsTests.get(i)??ruby.get(i), test=tests.get(i)??e2e.get(i)??terraform.get(i)??((!rule||broadRules.includes(rule.id))?blockLine:undefined)??((!rule||broadRules.includes(rule.id)||rule.id==='missing-module')?bundler.get(i):undefined);
       if(test?.total)continue;
       if(test?.duplicateOf){
@@ -371,6 +377,7 @@ if(swift?.path){swift.path=redact(swift.path);swift.evidence=redact(swift.eviden
         code??=rust.code;
       }
       const key=test?test.signature:kotlin||cpp||swift?signatureFor(rule.id,(kotlin??cpp??swift).detail):docker?signatureFor(rule.id+':'+docker.stage+(code?':'+code:''),docker.detail):helm?signatureFor(`${rule.id}:${helm.path??''}`,helm.detail):lint?signatureFor(`${rule.id}:${lint.path??''}`,lint.detail):signature(rule.id,line);
+      if(code==='YN0028')yarnLockfileKey=key;
       // These lines used to be generic errors; keep older baselines comparable.
       if(lint?.pkg&&!goPackages.has(lint.pkg))goPackages.set(lint.pkg,key);
       if(rust)aliases.set(signature('generic-error',line),key);
@@ -391,7 +398,8 @@ if(swift?.path){swift.path=redact(swift.path);swift.evidence=redact(swift.eviden
       let item=groups.get(key);
       if (!item) {
         if(groups.size>=5000)throw Error('Log exceeds 5000 signatures');
-        item={signature:key,rule:rule.id,title:rule.title[locale],hint:rule.hint[locale],evidence:docker?docker.detail.slice(0,1200):found?found.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]),count:0,locations:[]};
+        const evidence=docker?docker.detail.slice(0,1200):found?found.evidence.slice(0,1200):evidenceFor(rule.id,line,all[i+1]);
+        item={signature:key,rule:rule.id,title:rule.title[locale],hint:hintFor(rule,evidence,locale),evidence,count:0,locations:[]};
         groups.set(key,item);
       }
       item.count++;

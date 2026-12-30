@@ -2,8 +2,8 @@
 
 | Rule | Representative signal |
 | --- | --- |
-| dependency-conflict | ERESOLVE, ResolutionImpossible |
-| lockfile-drift | ERR_PNPM_OUTDATED_LOCKFILE |
+| dependency-conflict | ERESOLVE, ERR_PNPM_PEER_DEP_ISSUES, ResolutionImpossible |
+| lockfile-drift | ERR_PNPM_OUTDATED_LOCKFILE, ERR_PNPM_NO_LOCKFILE, Yarn `YN0028` / `--frozen-lockfile`, `npm ci` lockfile sync errors |
 | missing-module | ModuleNotFoundError, Cannot find module, unresolved imports of Vite, webpack and esbuild |
 | type-error | TS2322, Rust error[E0308], Clippy lints |
 | maven-compilation | `[ERROR] COMPILATION ERROR`, Maven compiler goal with `Compilation failure`. A `BUILD FAILURE` footer alone provides no compiler evidence. |
@@ -27,6 +27,13 @@
 | generic-error | error:, fatal:, nonzero GitHub exit wrapper |
 
 Rules are evaluated in this order. Add a sanitized positive fixture, a negative example and both language messages when contributing a rule. Keep general wrapper failures visible: a final nonzero exit message may be useful even when a more specific diagnostic also appears.
+
+## Package manager install coverage
+
+- **npm**: `ERESOLVE` conflicts (`dependency-conflict`, code `ERESOLVE`) and `npm ci` / `package-lock.json` sync errors (`lockfile-drift`) include npm-specific next steps.
+- **pnpm**: `ERR_PNPM_OUTDATED_LOCKFILE` and `ERR_PNPM_NO_LOCKFILE` (`lockfile-drift`), and `ERR_PNPM_PEER_DEP_ISSUES` (`dependency-conflict`), are grouped by error code with pnpm-specific next steps.
+- **Yarn**: Berry `YN0028:` lockfile modification errors (code `YN0028`) and Yarn Classic `Your lockfile needs to be updated, but yarn was run with --frozen-lockfile` errors (`lockfile-drift`) include Yarn-specific next steps.
+- Progress lines, informational or warning Yarn codes (`YN0000`, `YN0002`, `YN0007`), and error codes mentioned in prose are skipped. Generic hints remain for other ecosystems such as Python `ResolutionImpossible`.
 
 ## missing-module coverage
 
