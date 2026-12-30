@@ -55,7 +55,7 @@ async function loadWorkbench(options = {}) {
   const ids = [
     'language', 'log', 'files', 'log-drop-zone', 'baseline', 'baseline-log', 'baseline-drop-zone', 'baseline-files', 'clear-baseline', 'code-files',
     'code-count', 'analyze', 'state', 'results', 'json', 'markdown', 'share', 'clear',
-    'sample', 'copy-command', 'export-status', 'sample-node', 'sample-go', 'sample-pytest', 'sample-rust', 'sample-docker',
+    'sample', 'copy-command', 'export-status', 'sample-node', 'sample-npm', 'sample-typescript', 'sample-go', 'sample-pytest', 'sample-rust', 'sample-docker',
   ];
   const elements = new Map();
   const dropHintMatch = html.match(/<span data-i18n="dropLogs">([^<]*)<\/span>/);
@@ -693,11 +693,13 @@ test('workbench share link enforces size limits, rejects invalid hashes, and han
   }
 });
 
-test('five sample preset buttons analyze immediately without a log file and retain localized controls',async t=>{
+test('sample preset buttons analyze immediately without a log file and retain localized controls',async t=>{
   const wb=await loadWorkbench();
   t.after(()=>wb.cleanup());
   const cases=[
     ['node','ERR_MODULE_NOT_FOUND','missing-module'],
+    ['npm','npm error code ERESOLVE','dependency-conflict'],
+    ['typescript','error TS2322','type-error'],
     ['go','demo/queue','timeout'],
     ['pytest','tests/test_cart.py::test_quantity','test-failure'],
     ['rust','error[E0308]','type-error'],
@@ -720,7 +722,11 @@ test('five sample preset buttons analyze immediately without a log file and reta
       assert.equal(report.lang,lang);
       assert.equal(report.summary.files,1);
       assert.ok(report.findings.some(f=>f.rule===rule),key);
+      assert.ok(report.findings.every(f=>f.rule!=='generic-error'),key);
+      assert.ok(report.findings.every(f=>f.title&&f.hint),key);
       assert.ok(report.findings.every(f=>f.locations.every(l=>l.file==='sample-'+key+'.log')));
+      if(key==='typescript')assert.deepEqual(report.errorGroups.map(g=>[g.code,g.count]),[['TS2322',3],['TS2304',1]]);
+      if(key==='npm')assert.deepEqual(report.errorGroups.map(g=>[g.code,g.count]),[['ERESOLVE',2]]);
     }
   }
   assert.equal(wb.presetLabel.innerHTML,'Carregar um log de exemplo');
