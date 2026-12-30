@@ -15,7 +15,7 @@ export function inspectImports(files) {
     for(const m of text.matchAll(/\b(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s*)(['"])(\.[^'"\n]+)\1/g)) {
       const specifier=m[2],parts=(path.slice(0,path.lastIndexOf('/')+1)+specifier).split('/'),normalized=[];
       for(const part of parts){if(part==='..')normalized.pop();else if(part&&part!=='.')normalized.push(part);}
-      const target=normalized.join('/'),extensions=['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js'];
+      const target=normalized.join('/'),extensions=['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js','/index.jsx'];
       // TypeScript commonly imports emitted .js paths while the source is .ts.
       const emitted=/\.[cm]?js$/.test(target)?[target.replace(/\.js$/,'.ts').replace(/\.mjs$/,'.mts').replace(/\.cjs$/,'.cts')]:[];
       if(extensions.some(ext=>paths.has(target+ext))||emitted.some(p=>paths.has(p)))continue;

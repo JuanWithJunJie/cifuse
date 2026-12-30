@@ -17,6 +17,7 @@
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
 - Read GitLab job logs with timestamps, so that they give the same groups as the plain output.
 - Do not count the pytest total as another failure when it includes subtests.
+- Resolve a folder import such as `./Button` to `Button/index.jsx`, also when its case is wrong.
 
 ## 0.4.0
 
