@@ -15,7 +15,7 @@ export function planRepairs(report,files){
       if(!report.findings.some(f=>f.rule==='missing-module'&&f.locations.some(l=>l.context.join('\n').includes(spec))))return full;
       const target=posix.normalize(posix.join(posix.dirname(path),spec));
       if(target.startsWith('../'))return full;
-      const extensions=['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js'];
+      const extensions=['','.ts','.tsx','.js','.jsx','.mts','.mjs','/index.ts','/index.tsx','/index.js','/index.jsx'];
       if(extensions.some(ext=>paths.includes(target+ext)))return full;
       const matches=extensions.flatMap(ext=>paths.filter(p=>p.toLowerCase()===(target+ext).toLowerCase()).map(p=>({p,ext})));
       if(matches.length!==1)return full;

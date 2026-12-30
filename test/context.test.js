@@ -80,6 +80,23 @@ test('inspects source imports and declared dependencies using supplied code',()=
  assert.deepEqual(dependency,{name:'react',declared:true,version:'^19.0.0'});
 });
 
+test('resolves a folder import to its index.jsx', () => {
+  const log = scan("Error: Cannot find module './Missing' imported from src/App.jsx:1:21");
+  const files = {
+    'src/App.jsx': "import Missing from './Missing';\nimport Button from './Button';\n",
+    'src/Button/index.jsx': 'export default () => null;'
+  };
+  assert.deepEqual(enrich(log, files).findings[0].codeDiagnostics.map(d => d.specifier), ['./Missing']);
+
+  const wrongCase = enrich(scan("Error: Cannot find module './button' imported from src/App.jsx:1:20"), {
+    'src/App.jsx': "import Button from './button';\n",
+    'src/Button/index.jsx': 'export default () => null;'
+  });
+  assert.equal(wrongCase.findings[0].codeDiagnostics[0].status, 'case-mismatch');
+  assert.deepEqual(wrongCase.findings[0].codeDiagnostics[0].candidates, ['src/Button/index.jsx']);
+  assert.equal(wrongCase.findings[0].diagnosis.rootCause.kind, 'relative-import-case');
+});
+
 test('recognizes relative-import-case with Node error-code and location prefixes', () => {
   const files = {
     'src/index.ts': "import { value } from './Helper';\nexport { value };",
