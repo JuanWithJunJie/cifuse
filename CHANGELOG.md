@@ -9,6 +9,7 @@
 - Group Vitest and Jest failures by test, with file, line and assertion, instead of one finding per FAIL/Expected/stack line (#76).
 - Read Playwright failures from a configuration without projects, which have no `[project]` before the file.
 - Read Vitest and Jest failures that name a project before the file, and Jest tests in `__tests__` folders.
+- Add npm and TypeScript sample log presets to the offline Workbench (#91).
 
 - Group C# compiler errors by code and report failed `dotnet test` tests with their message and source file (#80).
 - Add `--quiet` to suppress empty Markdown reports (#90).
@@ -16,6 +17,7 @@
 - Group GCC and Clang compiler errors and linker errors by message and affected files (#81).
 - Read GitLab job logs with timestamps, so that they give the same groups as the plain output.
 - Do not count the pytest total as another failure when it includes subtests.
+- Resolve a folder import such as `./Button` to `Button/index.jsx`, also when its case is wrong.
 
 ## 0.4.0
 
