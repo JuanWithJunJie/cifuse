@@ -486,6 +486,8 @@ Process completed with exit code 1`;
 // These short sanitized samples are embedded so they work with connect-src 'none'.
 const presets={
   node:"TAP version 13\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'demo-theme' imported from src/render.js\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'demo-theme' imported from src/render.js\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal",
+  npm:"npm error code ERESOLVE\nnpm error ERESOLVE unable to resolve dependency tree\nnpm error While resolving: demo-app@1.0.0\nnpm error Found: demo-core@1.4.0\nnpm error Could not resolve dependency:\nnpm error peer demo-core@\"^2.0.0\" from demo-ui@3.1.0\nnpm error Fix the upstream dependency conflict, or retry\nnpm error this command with --legacy-peer-deps",
+  typescript:"src/cart.ts(18,5): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/cart.ts(18,5): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/checkout.ts(42,12): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/checkout.ts(47,3): error TS2304: Cannot find name 'subtotal'.",
   go:"panic: test timed out after 30s\nFAIL    demo/queue    30.004s\nFAIL    demo/queue    30.007s",
   pytest:"=========================== short test summary info ============================\nFAILED tests/test_cart.py::test_quantity - assert 3 == 2\nFAILED tests/test_cart.py::test_subtotal - assert 12 == 8",
   rust:"error[E0308]: mismatched types\n  --> src/lib.rs:8:5\nerror[E0308]: mismatched types\n  --> src/parser.rs:13:9\nerror[E0425]: cannot find value `total` in this scope\n  --> src/lib.rs:21:5",

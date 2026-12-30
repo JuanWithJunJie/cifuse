@@ -7,6 +7,7 @@
 - Compare a baseline log with the current log in the Workbench, side by side, with New, Fixed and Unchanged badges and counts (#93).
 - Group Vitest and Jest failures by test, with file, line and assertion, instead of one finding per FAIL/Expected/stack line (#76).
 - Read Vitest and Jest failures that name a project before the file, and Jest tests in `__tests__` folders.
+- Add npm and TypeScript sample log presets to the offline Workbench (#91).
 
 - Group C# compiler errors by code and report failed `dotnet test` tests with their message and source file (#80).
 - Add `--quiet` to suppress empty Markdown reports (#90).
