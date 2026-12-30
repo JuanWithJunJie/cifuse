@@ -5,7 +5,7 @@ const testFile = String.raw`(?:[\w@./\\-]+\.(?:test|spec)|(?=(?:[\w@./\\-]*[\\/]
 // With several projects, their name comes before the file: "|web| a.test.ts" in Vitest, "web a.test.ts"
 // in Jest and in older colored Vitest output. A path is never a project.
 const project = String.raw`(?:(?:\|[^|]{1,100}\||[^\s|/\\][^|/\\]{0,100}?)\s+)??`;
-const isTestFile = new RegExp(`^${testFile}$`);
+const isTestFile = new RegExp(`^(?:[A-Za-z]:)?${testFile}$`);
 const vitestFail = new RegExp(String.raw`^FAIL\s+${project}(${testFile})\s+>\s+(.+)$`);
 const suiteFail = new RegExp(String.raw`^FAIL\s+${project}(${testFile})(?:\s+\[\s*\1\s*\])?(?:\s+\(\d+ tests?\))?$`);
 const jestTest = /^●\s+(.+)$/;

@@ -113,3 +113,13 @@ test('a path or a file outside __tests__ is not a project or a test file', () =>
   // The first file is the one that failed, also when the test is named after another.
   assert.match(js(scan('FAIL a.test.ts > reads b.test.ts > case\nAssertionError: wrong'))[0].evidence, /^a\.test\.ts > reads b/);
 });
+
+test('prefers a Windows test frame over a preceding helper frame', () => {
+  const report = scan([
+    'FAIL src/cart.test.ts > adds a coupon',
+    'AssertionError: wrong',
+    '    at check (C:\\repo\\src\\helper.ts:4:2)',
+    '    at run (C:\\repo\\src\\cart.test.ts:12:3)',
+  ].join('\n'));
+  assert.match(js(report)[0].evidence, /cart\.test\.ts:12 /);
+});
