@@ -1,8 +1,13 @@
 // Reads Vitest and Jest failure blocks, so one failing test is one finding
 // instead of one per FAIL / assertion / Expected / stack line.
-const testFile = String.raw`[\w@./\\-]+\.(?:test|spec)\.[cm]?[tj]sx?`;
-const vitestFail = new RegExp(String.raw`^FAIL\s+(${testFile})\s+>\s+(.+)$`);
-const suiteFail = new RegExp(String.raw`^FAIL\s+(${testFile})(?:\s+\[\s*\1\s*\])?(?:\s+\(\d+ tests?\))?$`);
+// Jest also runs every script below __tests__, whatever its name.
+const testFile = String.raw`(?:[\w@./\\-]+\.(?:test|spec)|(?=(?:[\w@./\\-]*[\\/])?__tests__[\\/])[\w@./\\-]+)\.[cm]?[tj]sx?`;
+// With several projects, their name comes before the file: "|web| a.test.ts" in Vitest, "web a.test.ts"
+// in Jest and in older colored Vitest output. A path is never a project.
+const project = String.raw`(?:(?:\|[^|]{1,100}\||[^\s|/\\][^|/\\]{0,100}?)\s+)??`;
+const isTestFile = new RegExp(`^(?:[A-Za-z]:)?${testFile}$`);
+const vitestFail = new RegExp(String.raw`^FAIL\s+${project}(${testFile})\s+>\s+(.+)$`);
+const suiteFail = new RegExp(String.raw`^FAIL\s+${project}(${testFile})(?:\s+\[\s*\1\s*\])?(?:\s+\(\d+ tests?\))?$`);
 const jestTest = /^●\s+(.+)$/;
 const location = /^(?:❯\s+(?:.*?\s+)?|at\s+(?:.*?\s+\()?)((?:[A-Za-z]:)?[\w@./\\-]+\.[cm]?[tj]sx?):(\d+):\d+\)?$/;
 const summary = /^(?:Test Suites:|Tests:|Snapshots:|Time:|Ran all test suites|Test Files\s|Duration\s)/;
@@ -25,7 +30,7 @@ export function jsTestReader(all, {clean, stream, rules}) {
       if (site && !site[1].includes('node_modules')) {
         const found = {path: normalize(site[1]), line: site[2]};
         fallback ??= found;
-        if (/\.(?:test|spec)\./.test(found.path)) place ??= found;
+        if (isTestFile.test(found.path)) place ??= found;
       }
       if (!message && /^(?:AssertionError\b|Error:|TypeError:|ReferenceError:|expect\()/.test(line)) {
         message = line;
