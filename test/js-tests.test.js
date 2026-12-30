@@ -49,3 +49,67 @@ test('numbered tests keep distinct identities and prose cannot provide a stack f
   assert.deepEqual(groups.map(f => f.count), [2, 1]);
   assert.ok(groups.every(f => !f.evidence.includes('notes.ts')));
 });
+
+// Output of Vitest 5.1 and Jest 30.5 with two projects.
+const vitestProjects = ` FAIL  |web| web/cart.test.js > adds a coupon
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ web/cart.test.js:2:45
+
+ FAIL  |api| api/user.test.js > user > loads
+AssertionError: expected { a: 1 } to deeply equal { a: 2 }
+
+ ❯ api/user.test.js:3:62`;
+const jestProjects = `FAIL api api/__tests__/user.js
+  ● user › loads
+
+    expect(received).toEqual(expected) // deep equality
+
+      at Object.toEqual (api/__tests__/user.js:1:33)
+
+FAIL web web/cart.test.js
+  ● adds a coupon
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      at Object.toBe (web/cart.test.js:1:39)
+
+Test Suites: 2 failed, 2 total
+Tests:       2 failed, 2 total`;
+
+test('reads the test file after a Vitest or Jest project name', () => {
+  const evidence = text => {
+    const {findings} = scan(text);
+    assert.deepEqual(findings.map(f => f.rule), ['js-test-failure', 'js-test-failure']);
+    return findings.map(f => f.evidence);
+  };
+  assert.deepEqual(evidence(vitestProjects), [
+    'web/cart.test.js:2 web/cart.test.js > adds a coupon: AssertionError: expected 2 to be 3 // Object.is equality',
+    'api/user.test.js:3 api/user.test.js > user > loads: AssertionError: expected { a: 1 } to deeply equal { a: 2 }'
+  ]);
+  assert.deepEqual(evidence(jestProjects), [
+    'api/__tests__/user.js:1 api/__tests__/user.js > user > loads: expect(received).toEqual(expected) // deep equality',
+    'web/cart.test.js:1 web/cart.test.js > adds a coupon: expect(received).toBe(expected) // Object.is equality Expected: 3 Received: 2'
+  ]);
+  // A project name does not change the signature, also when it has spaces.
+  const signatures = text => js(scan(text)).map(f => f.signature);
+  for (const name of ['', 'web ', '|web (chromium)| ', 'web app '])
+    assert.deepEqual(signatures(`FAIL ${name}web/cart.test.js > adds a coupon\nAssertionError: wrong`),
+      ['js-test-failure:["web/cart.test.js","adds a coupon"]'], name);
+});
+
+test('a path or a file outside __tests__ is not a project or a test file', () => {
+  for (const line of ['FAIL src/setup.ts a.test.ts > case', 'FAIL api src/user.js', 'FAIL api my__tests__/user.js'])
+    assert.equal(js(scan(line + '\n  ● loads\n    Error: broken')).length, 0, line);
+  // The first file is the one that failed, also when the test is named after another.
+  assert.match(js(scan('FAIL a.test.ts > reads b.test.ts > case\nAssertionError: wrong'))[0].evidence, /^a\.test\.ts > reads b/);
+});
